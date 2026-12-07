@@ -2262,6 +2262,11 @@ document.getElementById('homeBtn').addEventListener('click', goRoot);
 /* ---------- open / reveal / copy ---------- */
 const HOST = window.fileUniverseHost || null;
 const FM = HOST && HOST.platform === 'win' ? 'File Explorer' : 'Finder';
+const TRASH = HOST && HOST.platform === 'win' ? 'Move to Recycle Bin' : 'Move to Trash';
+if (HOST && HOST.platform === 'win') {   // Windows words and keys
+  for (const e of document.querySelectorAll('[title]')) e.title = e.title.replace(/⌘⌫/g, 'Ctrl+Backspace').replace(/⌘/g, 'Ctrl+');
+  const t = document.querySelector('#actions [data-action=trash]'); if (t) t.textContent = 'Delete';
+}
 function openItem(b) { remember(b); if (b.app) { bridge?.postMessage({action:'launchApp', key:b.key}); return; } send('open', b); toast(b.dir ? `Opening ${b.name} in ${FM}` : `Opening ${b.name}`); }
 const menuEl = document.getElementById('menu');
 function hideMenu() { menuEl.classList.remove('on'); }
@@ -2272,7 +2277,7 @@ function showMenu(b, x, y) {
   let items;
   if (b?.app) items = [['open', 'Launch'], ['editor', isWormhole(b) ? 'Edit wormhole…' : 'New wormhole…']];
   else if (many) items = [['open', `Open ${many.length} items`], ['quicklook', 'Quick Look'],
-    ...(many.every(changeable) ? [['move', 'Move to…'], ['duplicate', 'Duplicate'], ['copyFiles', 'Copy'], ['trash', 'Move to Trash']] : [['copyFiles', 'Copy']]),
+    ...(many.every(changeable) ? [['move', 'Move to…'], ['duplicate', 'Duplicate'], ['copyFiles', 'Copy'], ['trash', TRASH]] : [['copyFiles', 'Copy']]),
     ['reveal', `Show in ${FM}`], ['copy', 'Copy paths']];
   else if (b) items = [
     ['fly', b.dir ? 'Go inside' : 'Fly to it'],
@@ -2281,7 +2286,7 @@ function showMenu(b, x, y) {
     ...(changeable(b) ? [['rename', 'Rename…'], ['move', 'Move to…'], ['duplicate', 'Duplicate']] : []),
     ['copyFiles', 'Copy'],
     ...(b.dir && !b.system ? [['paste', `Paste into ${b.name}`], ['newFolder', 'New folder inside…']] : []),
-    ...(changeable(b) ? [['trash', 'Move to Trash']] : []),
+    ...(changeable(b) ? [['trash', TRASH]] : []),
     ['reveal', `Show in ${FM}`],
     ['copy', 'Copy path'],
     ['editor', isWormhole(b) ? 'Edit wormhole…' : 'New wormhole…'],
