@@ -11,6 +11,8 @@ import WebKit
 
 /// Column-per-field so huge folders stay small to send to the page.
 struct UniversePayload: Encodable {
+    let rootKey: String
+    let modified: [Int64]
     let rootName: String
     let truncated: Bool
     let parent: [Int]
@@ -38,7 +40,7 @@ enum Scanner {
 
     static func scan(_ root: URL) -> ScanResult {
         let fm = FileManager.default
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .isSymbolicLinkKey]
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .isSymbolicLinkKey, .contentModificationDateKey]
         let keySet = Set(keys)
         let rootName = fm.displayName(atPath: root.path)
         let isHome = root.standardizedFileURL.path == fm.homeDirectoryForCurrentUser.standardizedFileURL.path
@@ -47,6 +49,7 @@ enum Scanner {
         var dir: [UInt8] = [1]
         var size: [Int64] = [0]
         var name: [String] = [rootName]
+        var modified: [Int64] = [0]
         var paths: [URL] = [root]
         var truncated = false
 
@@ -77,6 +80,7 @@ enum Scanner {
                 dir.append(isDir ? 1 : 0)
                 size.append(Int64(values?.fileSize ?? 0))
                 name.append(itemName)
+                modified.append(Int64(values?.contentModificationDate?.timeIntervalSince1970 ?? 0))
                 paths.append(item)
                 if isDir && current.depth + 1 < maxDepth {
                     queue.append((item, id, current.depth + 1))
@@ -84,7 +88,7 @@ enum Scanner {
             }
         }
 
-        let payload = UniversePayload(rootName: rootName, truncated: truncated,
+        let payload = UniversePayload(rootKey: root.path, modified: modified, rootName: rootName, truncated: truncated,
                                       parent: parent, dir: dir, size: size, name: name)
         let data = (try? JSONEncoder().encode(payload)) ?? Data("{\"name\":[],\"parent\":[],\"dir\":[],\"size\":[]}".utf8)
         return ScanResult(json: String(decoding: data, as: UTF8.self), paths: paths)
@@ -224,11 +228,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Search…", action: #selector(openSearch), keyEquivalent: "f"))
+        menu.addItem(NSMenuItem(title: "New Wormhole…", action: #selector(newWormhole), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Refresh Universe", action: #selector(refreshNow), keyEquivalent: "r"))
         menu.addItem(NSMenuItem(title: "Choose Folder…", action: #selector(chooseFolder), keyEquivalent: "o"))
         lowPowerItem = NSMenuItem(title: "Low Power Mode", action: #selector(toggleLowPower), keyEquivalent: "")
         lowPowerItem.state = lowPower ? .on : .off
         menu.addItem(lowPowerItem)
+        let clock = NSMenuItem(title: "Show Clock and Greeting", action: #selector(toggleClock(_:)), keyEquivalent: "")
+        clock.state = showClock ? .on : .off
+        menu.addItem(clock)
+        menu.addItem(NSMenuItem(title: "Clock Appearance…", action: #selector(clockAppearance), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Back to Beginning", action: #selector(backToBeginning), keyEquivalent: ""))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit File Universe", action: #selector(quit), keyEquivalent: "q"))
         for item in menu.items where !item.isSeparatorItem { item.target = self }
@@ -256,6 +266,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         runJS("window.setLowPower && window.setLowPower(\(lowPower))")
     }
 
+    @objc private func newWormhole() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        _ = window.makeFirstResponder(webView)
+        runJS("window.newWormhole && window.newWormhole()")
+    }
+
     @objc private func openSearch() {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -268,6 +285,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     // MARK: Data
+
+    private var revision = 0
+    private var applications: [String: URL] = [:]
+    private var showClock: Bool { defaults.object(forKey: "showClock") as? Bool ?? true }
+
+    private func sendDesktop() {
+        let fm = FileManager.default
+        let folders = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
+        let apps = folders.flatMap { (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: $0), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] }.filter { $0.pathExtension.lowercased() == "app" }
+        applications.removeAll()
+        let catalog = apps.map { url -> [String: String] in
+            let key = "app:" + url.path
+            applications[key] = url
+            return ["name":url.deletingPathExtension().lastPathComponent, "key":key]
+        }
+        let config: [String: Any] = ["name": NSFullUserName().components(separatedBy: " ").first ?? NSUserName(), "apps":catalog, "clock":showClock, "wormStyles":defaults.dictionary(forKey:"wormStyles") ?? [:]]
+        if let data = try? JSONSerialization.data(withJSONObject: config), let json = String(data: data, encoding: .utf8) {
+            runJS("window.setDesktop(" + json + ")")
+        }
+    }
+
+    @objc private func clockAppearance() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        _ = window.makeFirstResponder(webView)
+        runJS("window.clockAppearance?.()")
+    }
+    @objc private func backToBeginning() { runJS("window.backToBeginning?.()") }
+
+    @objc private func toggleClock(_ item: NSMenuItem) {
+        defaults.set(!showClock, forKey: "showClock")
+        item.state = showClock ? .on : .off
+        sendDesktop()
+    }
+
+    private func report(_ message: String) {
+        guard let data = try? JSONEncoder().encode(message), let json = String(data:data, encoding:.utf8) else { return }
+        runJS("window.actionMessage(" + json + ")")
+    }
 
     private var isScanning = false
     private var scanAgain = false
@@ -310,10 +366,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if manual { runJS("window.scanStatus && window.scanStatus('same')") }
             return
         }
+        revision += 1
         pushedJSON = json
         let reset = resetOnNextPush
         resetOnNextPush = false
-        runJS("window.loadUniverse(\(json), \(reset))")
+        runJS("window.loadUniverse(\(json), \(reset), \(revision))")
         if manual { runJS("window.scanStatus && window.scanStatus('updated')") }
     }
 
@@ -336,13 +393,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                let json = String(data: data, encoding: .utf8) {
                 runJS("window.setWormholes && window.setWormholes(\(json))")
             }
+            sendDesktop()
             activeChanged()
             push()
             return
         }
 
         if action == "wormholes" {   // your shortcuts, kept by the app so they survive restarts
+            if let styles = body["styles"] as? [String: [String: String]] { defaults.set(styles, forKey: "wormStyles") }
             if let list = body["list"] as? [String] { defaults.set(Array(list.prefix(9)), forKey: "wormholes") }
+            return
+        }
+
+        if action == "launchApp", let key = body["key"] as? String, let app = applications[key] {
+            _ = NSWorkspace.shared.open(app)
             return
         }
 
@@ -350,6 +414,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         guard let id = (body["id"] as? NSNumber)?.intValue, id >= 0, id < paths.count else { return }
         let url = paths[id]
         switch action {
+        case "rename", "move":
+            guard id > 0, (body["revision"] as? Int) == revision else { report("The folder changed. Select the item again."); return }
+            let destination: URL
+            if action == "rename" {
+                guard let name = body["name"] as? String, !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else { report("Enter a valid file name."); return }
+                destination = url.deletingLastPathComponent().appendingPathComponent(name)
+            } else {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.prompt = "Move Here"
+                panel.message = "Move " + url.lastPathComponent
+                NSApp.activate(ignoringOtherApps: true)
+                guard panel.runModal() == .OK, let folder = panel.url else { return }
+                destination = folder.appendingPathComponent(url.lastPathComponent)
+            }
+            if destination.path == url.path { return }
+            do {
+                try FileManager.default.moveItem(at: url, to: destination)
+                report(action == "rename" ? "Item renamed" : "Item moved")
+                rescan()
+            } catch { report(error.localizedDescription) }
         case "open":
             _ = NSWorkspace.shared.open(url)          // files open in their usual app, folders in Finder
         case "reveal":

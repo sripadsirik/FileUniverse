@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "package": "electron-packager . FileUniverse --platform=win32 --arch=x64 --out=dist --overwrite --no-asar --ignore=^/dist"
+    "package": "electron-packager . FileUniverse --platform=win32 --arch=x64 --out=dist --overwrite --no-asar --extra-resource=../web --ignore=^/dist"
   },
   "dependencies": {
     "koffi": "2.16.4"

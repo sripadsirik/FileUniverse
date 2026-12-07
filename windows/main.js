@@ -18,10 +18,53 @@ let paths = [], latestJSON = null, pushedJSON = null, pageReady = false, resetNe
 let scanning = false, scanAgain = false, asleep = false, manualRefresh = false;
 
 // ---- keep the window behind every other window -------------------------------------------
-let SetWindowPos = null;
+let revision = 0;
+const applications = new Map();
+async function loadApps() {
+  const roots = [process.env.ProgramData, process.env.APPDATA].filter(Boolean);
+  async function visit(folder) {
+    const entries = await fs.promises.readdir(folder, {withFileTypes:true}).catch(() => []);
+    for (const item of entries) {
+      const file = path.join(folder, item.name);
+      if (item.isDirectory() && !item.isSymbolicLink()) await visit(file);
+      else if (item.isFile() && path.extname(file).toLowerCase() === '.lnk') applications.set('app:' + file, file);
+    }
+  }
+  await Promise.all(roots.map(root => visit(path.join(root, 'Microsoft', 'Windows', 'Start Menu', 'Programs'))));
+  sendDesktop();
+}
+function sendDesktop() {
+  const apps = Array.from(applications, ([key,file]) => ({key,name:path.basename(file,'.lnk')}));
+  const config = {apps, wormStyles:settings.wormStyles, name:os.userInfo().username, clock:settings.clock !== false};
+  run('window.setDesktop(' + JSON.stringify(config) + ')');
+}
+function report(message) { run('window.actionMessage(' + JSON.stringify(message) + ')'); }
+async function changeItem(m, source) {
+  if (!m.id || m.revision !== revision) return report('The folder changed. Select the item again.');
+  let destination;
+  if (m.action === 'rename') {
+    const name = m.name;
+    if (typeof name !== 'string' || !name || /[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)) return report('Enter a valid file name.');
+    destination = path.join(path.dirname(source), name);
+  } else {
+    const choice = await dialog.showOpenDialog(win, {title:'Move ' + path.basename(source),properties:['openDirectory']});
+    if (choice.canceled) return;
+    destination = path.join(choice.filePaths[0],path.basename(source));
+  }
+  if (destination === source) return;
+  try {
+    // Without MOVEFILE_REPLACE_EXISTING, Windows refuses a name collision atomically.
+    if (!moveFile(source, destination, 2)) throw new Error('Move failed. Check the destination, file name and permissions.');
+    report(m.action === 'rename' ? 'Item renamed' : 'Item moved');
+    await rescan();
+  } catch (error) { report(error.message); }
+}
+
+let SetWindowPos = null, moveFile = null;
 if (process.platform === 'win32') {
   try {
     const koffi = require('koffi');
+    moveFile = koffi.load('kernel32.dll').func('int __stdcall MoveFileExW(str16, str16, uint32_t)');
     const user32 = koffi.load('user32.dll');
     SetWindowPos = user32.func('bool __stdcall SetWindowPos(intptr_t hWnd, intptr_t after, int X, int Y, int cx, int cy, uint32_t flags)');
   } catch (e) { console.log('Could not load user32:', e.message); }
@@ -51,7 +94,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false, backgroundThrottling: false },
   });
   win.setMenu(null);
-  win.loadFile(path.join(__dirname, 'web', 'universe.html'));
+  win.loadFile(path.join(app.isPackaged ? process.resourcesPath : path.dirname(__dirname), 'web', 'universe.html'));
   win.once('ready-to-show', () => { win.showInactive(); sendToBack(); });
   for (const ev of ['focus', 'show', 'restore']) win.on(ev, sendToBack);   // clicking it must never bring it in front of your apps
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -75,9 +118,10 @@ function push() {
   if (!pageReady || !latestJSON) return;
   const manual = manualRefresh; manualRefresh = false;
   if (latestJSON === pushedJSON && !resetNext) { if (manual) run("window.scanStatus && window.scanStatus('same')"); return; }
+  revision++;
   pushedJSON = latestJSON;
   const reset = resetNext; resetNext = false;
-  run(`window.loadUniverse(${latestJSON}, ${reset})`);
+  run(`window.loadUniverse(${latestJSON}, ${reset}, ${revision})`);
   if (manual) run("window.scanStatus && window.scanStatus('updated')");
 }
 function refreshNow() { manualRefresh = true; run("window.scanStatus && window.scanStatus('scanning')"); rescan(); }
@@ -90,16 +134,19 @@ ipcMain.on('universe', (e, m) => {
     if (settings.lowPower) run('window.setLowPower(true)');
     if (Array.isArray(settings.wormholes)) run(`window.setWormholes && window.setWormholes(${JSON.stringify(settings.wormholes)})`);
     run('window.setFocused && window.setFocused(true)');
+    sendDesktop();
     push();
     return;
   }
   if (m.action === 'wormholes') {   // your shortcuts, kept by the app so they survive restarts
-    if (Array.isArray(m.list)) { settings.wormholes = m.list.filter(x => typeof x === 'string').slice(0, 9); save(); }
+    if (Array.isArray(m.list)) { settings.wormStyles = m.styles || {}; settings.wormholes = m.list.filter(x => typeof x === 'string').slice(0, 9); save(); }
     return;
   }
+  if (m.action === 'launchApp' && applications.has(m.key)) { shell.openPath(applications.get(m.key)); return; }
   const id = Number(m.id);
   if (!Number.isInteger(id) || id < 0 || id >= paths.length) return;   // the page only ever sends an id
   const p = paths[id];
+  if (m.action === 'move' || m.action === 'rename') { changeItem(m,p).catch(error => report(error.message)); return; }
   if (m.action === 'open') shell.openPath(p);            // files open in their usual app, folders in File Explorer
   else if (m.action === 'reveal') shell.showItemInFolder(p);
   else if (m.action === 'copy') clipboard.writeText(p);
@@ -124,11 +171,15 @@ function buildTray() {
   tray.setToolTip('File Universe');
   const menu = () => Menu.buildFromTemplate([
     { label: 'Search…', click: openSearch },
+    { label: 'New Wormhole…', click: () => { win.show(); win.focus(); win.webContents.focus(); run('window.newWormhole && window.newWormhole()'); } },
     { label: 'Refresh Universe', click: refreshNow },
     { label: 'Choose Folder…', click: chooseFolder },
     { label: 'Use My Whole User Folder', click: () => { settings.root = os.homedir(); save(); resetNext = true; rescan(); } },
     { type: 'separator' },
     { label: 'Low Power Mode', type: 'checkbox', checked: settings.lowPower, click: (i) => { settings.lowPower = i.checked; save(); run(`window.setLowPower(${settings.lowPower})`); } },
+    { label: 'Clock Appearance…', click: () => { win.show(); win.focus(); win.webContents.focus(); run('window.clockAppearance?.()'); } },
+    { label: 'Back to Beginning', click: () => run('window.backToBeginning?.()') },
+    { label: 'Show Clock and Greeting', type:'checkbox', checked:settings.clock !== false, click:i => { settings.clock = i.checked; save(); sendDesktop(); } },
     { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
     { label: 'Quit File Universe', click: () => app.quit() },
@@ -143,6 +194,7 @@ function setAsleep(v) { asleep = v; run(`window.setPaused && window.setPaused(${
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   createWindow();
+  loadApps();
   buildTray();
   rescan();
   setInterval(rescan, 5 * 60 * 1000);

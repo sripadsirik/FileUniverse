@@ -1,0 +1,88 @@
+:root {
+  color-scheme: dark;
+  --ink: #f2f2ee;
+  --dim: #a4aaa9;
+  --panel: rgba(20, 23, 24, .94);
+  --edge: rgba(228, 234, 230, .15);
+  --warm: #e8d2aa;
+  --hi: rgba(226, 205, 166, .12);
+}
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+button, select, dialog input { font: inherit; color: inherit; }
+button, select { cursor: pointer; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--warm); outline-offset: 2px; }
+.glass, dialog { background: var(--panel); border: 1px solid var(--edge); box-shadow: 0 8px 30px #0004; }
+.hud { left: clamp(20px, 3vw, 64px); top: clamp(34px, 6vh, 90px); max-width: 39vw; z-index: 2; text-shadow: 0 1px 8px #000c; }
+#clock { font-size: 23px; font-weight: 450; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+#greeting { display: none; color: #e3e2de; font-size: clamp(16px, 1.6vw, 24px); margin-top: 2px; }
+body.idle .hud { opacity: 1; }
+body.idle #clock { font-size: clamp(48px, 5.3vw, 88px); font-weight: 300; line-height: 1.12; }
+body.idle #greeting { display: block; }
+body.idle .where, body.clockOff #timeBlock, #dock[hidden] { display: none; }
+body.idle :is(#panel,#search,#dock,#reticle,#labels,#card,#menu) { visibility: hidden; opacity: 0; pointer-events: none; }
+#search { top: clamp(34px, 6vh, 90px); width: 40px; min-height: 38px; border-radius: 20px; }
+#search:focus-within { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 32px)); border-radius: 16px; z-index: 8; }
+#searchButton { position: absolute; inset: 0 auto auto 0; width: 40px; height: 38px; border: 0; background: none; }
+#searchButton i { display: inline-block; width: 11px; height: 11px; border: 1.5px solid currentColor; border-radius: 50%; position: relative; }
+#searchButton i::after { content: ''; position: absolute; width: 6px; height: 1.5px; background: currentColor; transform: rotate(45deg); right: -4px; bottom: -2px; }
+#search:not(:focus-within) input { width: 0; padding: 0; opacity: 0; }
+#search #results.on { position:absolute; top:calc(100% + 6px); left:0; right:0; max-height:min(360px, calc(50vh - 84px)); overflow-y:auto; background:var(--panel); border:1px solid var(--edge); border-radius:12px; }
+#searchButton { display:grid; place-items:center; padding:0; }
+#search .hint { display: none; }
+#panel { top: auto; right: clamp(16px, 2.5vw, 52px); bottom: clamp(24px, 5vh, 64px); width: min(324px, 38vw); max-height: min(66vh,660px); border-radius: 16px; overflow: hidden; }
+#panel .ph { padding: 18px 18px 8px; border: 0; }
+#panel .pk { font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--dim); }
+#panel .pt { font-size: 22px; font-weight: 550; letter-spacing: -.035em; }
+#panel .ps { margin: 5px 0; }
+#actions { display: flex; gap: 4px; padding: 0 14px 12px; flex-wrap: wrap; }
+#actions button, dialog button { padding: 5px 7px; font-size: 11px; border-radius: 5px; background: #ffffff09; border: 1px solid var(--edge); }
+#actions button:first-child { background: var(--warm); color: #232421; }
+button:disabled { opacity: .35; }
+#sortLabel { display: flex; align-items: center; justify-content: space-between; border-block: 1px solid var(--edge); padding: 7px 17px; font-size: 11px; color: var(--dim); }
+#sort { border: 0; background: #191c1c; }
+.row { min-height: 22px; }
+.row i { opacity: .75; }
+#dock { left: 50%; transform: translateX(-50%); bottom: 16px; max-width: 90vw; justify-content: center; opacity: 0; visibility: hidden; padding: 8px; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; }
+body.nearDock:not(.idle) #dock { opacity: 1; visibility: visible; }
+#dock .dh { display: none; }
+#dock .wh { border-radius: 6px; }
+#dock .wh i { animation: none; background: var(--warm); width: 10px; height: 10px; }
+.lbl[class] { font-size: 12px; letter-spacing: .01em; text-transform: none; }
+dialog { border-radius: 12px; color: var(--ink); padding: 22px; }
+dialog::backdrop { background: #0006; }
+dialog label, dialog input { display: block; }
+dialog input { margin: 12px 0; padding: 8px; min-width: 240px; }
+dialog form div { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 680px) {
+  #panel { width: calc(100vw - 32px); max-height: 40vh; }
+  #search:focus-within { width: calc(100vw - 32px); }
+  .hud { max-width: 75vw; }
+}
+#plist .row { position: relative; }
+.usage { position: absolute; bottom: 1px; left: 0; height: 2px; background: #b7aa87; opacity: .78; pointer-events: none; }
+#actions [aria-pressed="true"] { color: var(--warm); border-color: #ab9a78; }
+#moreItems { background: transparent; border: 0; width: 100%; }
+.addWh { color: var(--ink); width: 30px; height: 30px; background: transparent; border: 1px solid var(--edge); border-radius: 7px; font-size: 18px; }
+#wormDialog { width: min(340px, 78vw); }
+#wormDialog h2 { margin: 0 0 18px; font-weight: 550; font-size: 21px; letter-spacing: -.025em; }
+#wormDialog label { font-size: 12px; color: var(--dim); }
+#wormDialog input, #wormDialog select { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px; margin: 5px 0 14px; background: #101314; border-radius: 6px; border: 1px solid var(--edge); color: var(--ink); }
+#destinations:not(:empty) { max-height: 18vh; overflow: auto; margin: -9px 0 12px; padding: 6px; background: #151a1b; font-size: 12px; }
+#destinations button { display: block; text-align: left; width: 100%; border: 0; background: transparent; }
+#destinations button:is(:hover,:focus-visible) { background: var(--hi); }
+.wormOptions { display: flex; gap: 12px; }
+.wormOptions label { flex: 1; }
+#wormDialog footer { display: flex; gap: 6px; justify-content: flex-end; }
+#wormDialog [name=remove] { margin-right: auto; }
+#wormDialog [name=save] { background: var(--warm); color: #141617; }
+
+#clock { pointer-events:auto; cursor:pointer; font-family:var(--clockFace); font-weight:400; letter-spacing:-.035em; }
+#greeting { font-family:var(--greetingFace); font-style:italic; font-size:clamp(18px,1.75vw,29px); letter-spacing:.012em; }
+#appearance { width:min(320px,80vw); }
+#appearance h2 { font-size:19px; margin:0 0 16px; }
+#appearance label { display:flex; align-items:center; justify-content:space-between; margin:12px 0; font-size:13px; }
+#appearance select { background:#232827; border:1px solid var(--edge); padding:5px; border-radius:5px; }
+#typePreview { padding:18px; background:#0c1016; border-radius:8px; }
+#typePreview time { font:42px var(--clockFace); }
+#typePreview p { margin:2px 0; font:italic 18px var(--greetingFace); }
+#typeDone { display:block; margin:16px 0 0 auto; }
