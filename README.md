@@ -87,7 +87,7 @@ Everything inside the folder you're looking at is listed in the panel on the rig
 | Space | Quick Look (Mac) |
 | ⌘O | Open |
 | ⌘D | Duplicate |
-| ⌘C, then ⌘V | Copy and paste files, here or in Finder |
+| ⌘C, then ⌘V | Copy and paste files. On a Mac this works with Finder too; on Windows, only within File Universe |
 | ⇧⌘N | New folder |
 | ⌘⌫ | Move to Trash (Recycle Bin on Windows) |
 | ⌘Z | Undo the last change |
@@ -104,13 +104,17 @@ It loads the folders nearest the top first. Deeper folders load as you fly to th
 
 On a Mac it's in the menu bar. On Windows it's the star in the system tray.
 
-- **Search, New Wormhole, Refresh Universe, Choose Folder:** map just one folder instead of everything.
+- **Search** and **New Wormhole.**
+- **Refresh Universe:** re-read everything now. You rarely need it, since changes show up by themselves.
+- **Choose Folder:** map just one folder instead of your whole home folder. On Windows, **Use My Whole User Folder**
+  goes back.
 - **Show:** hidden files, your Library or AppData folder, the inside of build folders like `node_modules`
   (normally each is one planet), and the Applications universe.
 - **Privacy Mode** and **Hide Names While Sharing Screen** (see below).
 - **Low Power Mode** and **Save Battery When Unplugged.**
 - **Clock and greeting:** show or hide them, and change their fonts.
 - **Back to Beginning, Quit.**
+- **Start with Windows** (Windows only). On a Mac, use Login Items instead (see Install).
 
 ## Battery
 
@@ -139,6 +143,15 @@ On a Mac it's in the menu bar. On Windows it's the star in the system tray.
   folder's contents is always available to them.
 - **Reduce Motion:** with Reduce Motion on (macOS Accessibility settings), the Big Bang and wormhole tunnel are
   skipped, and so is the drifting.
+
+## Removing it
+
+- **Mac:** quit from the ✦ menu and delete `FileUniverse.app`. To clear its settings too, run
+  `defaults delete local.fileuniverse` and delete `~/Library/WebKit/local.fileuniverse`.
+- **Windows:** untick **Start with Windows**, quit from the tray, and delete the folder you unzipped.
+  Its settings are in `%APPDATA%\File Universe`.
+
+It never changes anything else on your computer, apart from the file actions you make yourself.
 
 ## For developers
 
