@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>File Universe</string>
+  <key>CFBundleDisplayName</key><string>File Universe</string>
+  <key>CFBundleIdentifier</key><string>local.fileuniverse</string>
+  <key>CFBundleExecutable</key><string>FileUniverse</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSDesktopFolderUsageDescription</key><string>File Universe turns your Desktop folders into stars and planets.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>File Universe turns your Documents folders into stars and planets.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>File Universe turns your Downloads folders into stars and planets.</string>
+</dict>
+</plist>

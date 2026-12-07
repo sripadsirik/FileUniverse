@@ -1,0 +1,2449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File Universe</title>
+<style>
+  :root { --ink: #eef1ff; --dim: rgba(220,226,255,.55); --panel: rgba(8,10,22,.66); --edge: rgba(170,190,255,.14); --warm: #ffd6a0; --hi: rgba(150,180,255,.14); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    -webkit-user-select: none; user-select: none; cursor: default; }
+  canvas { display: block; }
+  .glass { background: var(--panel); border: 1px solid var(--edge); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); }
+
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .lbl { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 10.5px; letter-spacing: .05em;
+    color: rgba(225,232,255,.78); text-shadow: 0 0 6px rgba(0,0,0,.95), 0 0 2px rgba(0,0,0,.9); will-change: transform, opacity; }
+  .lbl::before { content: ''; display: inline-block; width: 12px; height: 1px; margin-right: 6px; vertical-align: middle; background: rgba(235,240,255,.4); }
+  .lbl.sun { font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,232,200,.95); }
+  .lbl.universe { font-size: 13px; letter-spacing: .34em; text-transform: uppercase; color: rgba(235,225,255,.95); }
+  .lbl.galaxy { font-size: 12px; letter-spacing: .3em; text-transform: uppercase; color: rgba(200,215,255,.95); }
+  .lbl.home { font-size: 13px; letter-spacing: .38em; text-transform: uppercase; color: var(--warm); }
+  .lbl.nav { pointer-events: auto; cursor: pointer; padding: 4px 6px; margin: -4px -6px; }
+  .lbl.nav:hover { color: #fff; }
+  .lbl.sib { font-size: 10px; letter-spacing: .24em; text-transform: uppercase; color: rgba(215,225,255,.85); padding: 5px 11px; margin: 0;
+    border-radius: 999px; background: rgba(8,10,22,.55); border: 1px solid rgba(170,190,255,.2); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .lbl.sib::before { display: none; }
+  .lbl.sib:hover { background: rgba(40,50,95,.75); border-color: rgba(190,210,255,.5); color: #fff; }
+  .lbl .sub { display: block; margin: 5px 0 0 18px; font-size: 10px; letter-spacing: .2em; color: var(--dim); }
+
+  .hud { position: fixed; top: 52px; left: 32px; pointer-events: none; transition: opacity 1.2s ease; max-width: 40vw; }
+  .hud h1 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .34em; text-transform: uppercase; }
+  .hud .sub { margin-top: 7px; font-size: 11px; letter-spacing: .06em; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .hud .where { margin-top: 14px; font-size: 12.5px; color: var(--warm); min-height: 16px; pointer-events: auto; line-height: 1.7; }
+  .hud .where a { color: rgba(225,232,255,.82); text-decoration: none; cursor: pointer; }
+  .hud .where a:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+  .hud .where a.cur { color: var(--warm); }
+  .hud .where i { font-style: normal; color: var(--dim); margin: 0 7px; }
+  .hud .where span { color: var(--dim); }
+  .hud .home-btn { display: inline-block; margin-right: 10px; color: var(--dim); cursor: pointer; pointer-events: auto; }
+  .hud .home-btn:hover { color: #fff; }
+  .legend { margin-top: 22px; font-size: 10.5px; letter-spacing: .03em; color: var(--dim); display: grid; grid-template-columns: auto auto; gap: 4px 16px; }
+  .legend span { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .legend .wide { opacity: .8; }
+  .legend i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  body.idle .hud, body.idle #panel, body.idle #search { opacity: .18; }
+
+  /* search */
+  #search { position: fixed; top: 48px; left: 50%; transform: translateX(-50%); width: min(520px, 44vw); border-radius: 14px; transition: opacity 1.2s ease; z-index: 5; }
+  #search input { width: 100%; box-sizing: border-box; padding: 11px 16px 11px 38px; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; color: var(--ink);
+    background: transparent; border: 0; outline: none; -webkit-user-select: text; user-select: text; }
+  #search input::placeholder { color: var(--dim); }
+  #search .mag { position: absolute; left: 14px; top: 10px; font-size: 14px; color: var(--dim); pointer-events: none; }
+  #search .hint { position: absolute; right: 14px; top: 11px; font-size: 11px; color: var(--dim); pointer-events: none; }
+  #results { max-height: 52vh; overflow-y: auto; border-top: 1px solid var(--edge); display: none; }
+  #results.on { display: block; }
+
+  /* contents panel */
+  #panel { position: fixed; top: 52px; right: 28px; width: 310px; max-height: calc(100vh - 170px); border-radius: 14px; display: flex; flex-direction: column;
+    transition: opacity 1.2s ease, transform .3s ease; z-index: 4; }
+  #panel.hidden { opacity: 0; pointer-events: none; transform: translateX(12px); }
+  #panel .ph { padding: 13px 15px 11px; border-bottom: 1px solid var(--edge); }
+  #panel .pk { font-size: 9.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--warm); }
+  #panel .pt { font-size: 15px; font-weight: 600; margin-top: 3px; word-break: break-word; }
+  #panel .ps { font-size: 11px; color: var(--dim); margin-top: 2px; }
+  #plist { overflow-y: auto; padding: 4px 0 6px; }
+
+  .row { display: flex; align-items: center; gap: 9px; padding: 6px 15px; font-size: 12px; cursor: pointer; }
+  .row:hover, .row.sel { background: var(--hi); }
+  .row i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .row i.dir { border-radius: 2px; }
+  .row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .mt { color: var(--dim); font-size: 10.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .row .pa { display: block; color: var(--dim); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .col { flex: 1; min-width: 0; }
+  .row.up { color: var(--dim); }
+  .more { padding: 8px 15px; font-size: 11px; color: var(--dim); }
+
+  /* right-click menu */
+  #menu { position: fixed; min-width: 190px; border-radius: 10px; padding: 5px 0; display: none; z-index: 10; font-size: 12.5px; }
+  #menu.on { display: block; }
+  #menu .mi { padding: 6px 14px; cursor: pointer; }
+  #menu .mi:hover { background: rgba(120,150,255,.35); }
+  #menu .mh { padding: 6px 14px 7px; font-size: 10.5px; color: var(--dim); border-bottom: 1px solid var(--edge); margin-bottom: 4px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #reticle { position: fixed; left: 0; top: 0; width: 40px; height: 40px; pointer-events: none; opacity: 0; transition: opacity .18s ease; }
+  #reticle.on { opacity: 1; }
+  #reticle i { position: absolute; width: 9px; height: 9px; border-color: rgba(190,215,255,.85); border-style: solid; }
+  #reticle i:nth-child(1) { left: 0; top: 0; border-width: 1px 0 0 1px; }
+  #reticle i:nth-child(2) { right: 0; top: 0; border-width: 1px 1px 0 0; }
+  #reticle i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 1px 1px; }
+  #reticle i:nth-child(4) { right: 0; bottom: 0; border-width: 0 1px 1px 0; }
+
+  #card { position: fixed; left: 0; top: 0; min-width: 210px; max-width: 360px; padding: 12px 14px 11px; border-radius: 12px;
+    font-size: 12px; line-height: 1.45; pointer-events: none; opacity: 0; transition: opacity .15s ease; z-index: 6; }
+  #card.on { opacity: 1; }
+  #card .k { font-size: 9.5px; letter-spacing: .22em; text-transform: uppercase; color: var(--warm); }
+  #card .n { font-size: 14px; font-weight: 600; margin-top: 3px; word-break: break-word; }
+  #card .m { color: var(--dim); margin-top: 2px; word-break: break-all; }
+  #card .h { color: rgba(200,215,255,.75); margin-top: 8px; font-size: 10.5px; }
+
+  #dock { position: fixed; left: 32px; bottom: 26px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100vw - 420px); z-index: 4; transition: opacity 1.2s ease; }
+  #dock .dh { font-size: 9.5px; letter-spacing: .26em; text-transform: uppercase; color: var(--dim); margin-right: 6px; }
+  #dock .hint { font-size: 11px; color: rgba(220,226,255,.38); }
+  #dock .wh { display: flex; align-items: center; gap: 8px; padding: 6px 9px 6px 7px; border-radius: 999px; font-size: 11.5px; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--edge); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); transition: border-color .2s, background .2s; }
+  #dock .wh:hover { border-color: rgba(176,150,255,.65); background: rgba(44,34,96,.65); }
+  #dock .wh i { width: 15px; height: 15px; border-radius: 50%; flex: none; background: conic-gradient(#4fa3ff, #b07bff, #ff7fc8, #4fa3ff);
+    -webkit-mask: radial-gradient(circle, transparent 36%, #000 44%); mask: radial-gradient(circle, transparent 36%, #000 44%); animation: whspin 2.4s linear infinite; box-shadow: 0 0 12px rgba(150,120,255,.6); }
+  #dock .wh span { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dock .wh kbd { font: 10px -apple-system, BlinkMacSystemFont, sans-serif; color: var(--dim); border: 1px solid var(--edge); border-radius: 4px; padding: 0 4px; }
+  #dock .wh.gone { opacity: .45; }
+  @keyframes whspin { to { transform: rotate(360deg); } }
+  body.idle #dock { opacity: .18; }
+  #toast { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px;
+    font-size: 12px; opacity: 0; transition: opacity .3s ease; pointer-events: none; z-index: 9; }
+  #toast.on { opacity: 1; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 2; --fx: 50%; --fy: 50%;
+    background: radial-gradient(circle at var(--fx) var(--fy), rgba(255,253,248,1) 0%, rgba(255,230,195,.8) 9%, rgba(255,195,150,.28) 30%, rgba(255,170,140,0) 62%); }
+  #fade { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s ease; background: #000; z-index: 3; }
+  #fade.on { opacity: 1; }
+  #loading { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 11px; letter-spacing: .4em; text-transform: uppercase;
+    color: var(--dim); transition: opacity 1s ease; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="labels"></div>
+<div id="reticle"><i></i><i></i><i></i><i></i></div>
+<div class="hud">
+  <h1 id="title">File Universe</h1>
+  <div class="sub" id="stats"></div>
+  <div class="where"><span class="home-btn" id="homeBtn" title="Back to the start (H)">⌂</span><span id="where"></span></div>
+  <div class="legend" id="legend"></div>
+</div>
+<div id="search" class="glass"><span class="mag">⌕</span><input id="q" placeholder="Search everything" autocomplete="off" spellcheck="false"><span class="hint" id="qhint">/</span><div id="results"></div></div>
+<div id="panel" class="glass hidden"><div class="ph"><div class="pk" id="pk"></div><div class="pt" id="pt"></div><div class="ps" id="ps"></div></div><div id="plist"></div></div>
+<div id="menu" class="glass"></div>
+<div id="card" class="glass"></div>
+<div id="toast" class="glass"></div>
+<div id="dock"></div>
+<div id="fade"></div>
+<div id="flash"></div>
+<div id="loading">Charting your universe</div>
+
+<script src="universe-lib.js"></script>
+<script>
+(() => {
+'use strict';
+const THREE = window.THREE;
+const V3 = THREE.Vector3;
+const TAU = Math.PI * 2;
+
+/* ================================================================
+   File kinds → kinds of worlds
+   ================================================================ */
+const KINDS = {
+  image:  { type: 0, label: 'Ocean world',   what: 'Photo',        dot: '#4f9dff', ext: 'jpg jpeg png heic heif gif webp tiff tif bmp raw cr2 nef arw dng svg psd' },
+  pdf:    { type: 1, label: 'Desert world',  what: 'PDF',          dot: '#e0794a', ext: 'pdf' },
+  doc:    { type: 2, label: 'Ice world',     what: 'Document',     dot: '#cfe6ff', ext: 'doc docx pages txt md rtf odt tex epub' },
+  slides: { type: 3, label: 'Lava world',    what: 'Presentation', dot: '#ff5a1f', ext: 'ppt pptx key odp' },
+  sheet:  { type: 4, label: 'Jungle world',  what: 'Spreadsheet',  dot: '#3fcf8e', ext: 'xls xlsx csv numbers tsv ods' },
+  code:   { type: 5, label: 'Crystal world', what: 'Code',         dot: '#b07bff', ext: 'py js ts tsx jsx swift java c h cpp hpp cs go rs rb php html css scss json yml yaml ipynb sh sql kt m r lua' },
+  video:  { type: 6, label: 'Nebula giant',  what: 'Video',        dot: '#ff7fc8', ext: 'mp4 mov m4v avi mkv webm' },
+  audio:  { type: 7, label: 'Golden giant',  what: 'Audio',        dot: '#f3c35b', ext: 'mp3 wav m4a aac flac aiff ogg' },
+  other:  { type: 8, label: 'Rock moon',     what: 'File',         dot: '#9a9aa6', ext: '' },
+};
+const EXT_KIND = {};
+for (const [k, v] of Object.entries(KINDS)) v.ext.split(' ').filter(Boolean).forEach(e => EXT_KIND[e] = k);
+const extOf = name => { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; };
+const kindOf = b => EXT_KIND[extOf(b.name)] || 'other';
+
+document.getElementById('legend').innerHTML =
+  `<span><i style="background:#d6b8ff"></i>Universes · top folders</span><span><i style="background:#a9b8ff"></i>Galaxies · folders in them</span>` +
+  `<span><i style="background:#ffcf8a"></i>Stars · the next level down</span><span><i style="background:#c9a57a"></i>Ringed giants · deeper folders</span>` +
+  Object.values(KINDS).map(k => `<span><i style="background:${k.dot}"></i>${k.label}s · ${k.what === 'File' ? 'other' : k.what.toLowerCase() + 's'}</span>`).join('') +
+  `<span class="wide">Galaxy colour · what's mostly in it</span><span class="wide">Galaxy shape · how it's organised</span>` +
+  `<span class="wide">Star colour · red dwarf small → blue giant huge</span><span class="wide">Black hole · its own loose files</span>` +
+  `<span class="wide"><i style="background:#ff5a7a"></i>Nebula · where your space goes</span><span class="wide"><i style="background:#9c7bff"></i>Wormhole · your shortcuts</span>`;
+
+/* ================================================================
+   Bridge to the Mac app
+   ================================================================ */
+const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.universe;
+const send = (action, b) => bridge ? bridge.postMessage({ action, id: b.id }) : toast(`${action} · ${b.name}  (preview)`);
+let toastT;
+function toast(msg, ms = 1800) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+// the app tells us how a refresh went, so it never looks like nothing happened
+window.scanStatus = (state) => {
+  if (state === 'scanning') toast('Rescanning your files…', 60000);
+  else if (state === 'same') toast('Already up to date');
+  else if (state === 'updated') toast('Universe updated');
+};
+
+/* ================================================================
+   Renderer, camera, post-processing
+   ================================================================ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+// A wallpaper runs all day, so draw at 1x and let the HTML labels stay sharp.
+let qualityDPR = 1;
+const maxDPR = () => Math.min(window.devicePixelRatio || 1, qualityDPR);
+renderer.setPixelRatio(maxDPR());
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+// a narrower lens keeps round things round at the edges of a wide screen
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.01, 5e7);
+camera.position.set(0, 400, 900);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+Object.assign(controls, { enableDamping: true, dampingFactor: 0.07, rotateSpeed: 0.5, enableZoom: false, enablePan: true, screenSpacePanning: true,
+  minDistance: 0.3, maxDistance: 3e7, autoRotateSpeed: 0.1 });
+// drag = look around, shift/⌘-drag or middle-drag = pan. Scroll and pinch are handled further down.
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const VS_QUAD = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
+const lensPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uCenter: { value: new THREE.Vector2(0.5, 0.5) }, uRs: { value: 0 }, uRe: { value: 0 }, uAspect: { value: 1 }, uOn: { value: 0 } },
+  vertexShader: VS_QUAD,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 uCenter; uniform float uRs, uRe, uAspect, uOn; varying vec2 vUv;
+    void main(){
+      vec4 base = texture2D(tDiffuse, vUv);
+      if (uOn < 0.5) { gl_FragColor = base; return; }
+      vec2 d = vUv - uCenter; d.x *= uAspect; float r = length(d);
+      if (r < uRs) { gl_FragColor = base; return; }
+      vec2 dir = d / r; float src = r - uRe * uRe / r * (1.0 - smoothstep(uRe * 2.5, uRe * 5.0, r));
+      vec2 s = dir * src; s.x /= uAspect;
+      vec4 c = texture2D(tDiffuse, clamp(uCenter + s, 0.001, 0.999));
+      gl_FragColor = vec4(mix(base.rgb, c.rgb, smoothstep(uRs, uRs * 1.04, r)), 1.0);
+    }`
+});
+composer.addPass(lensPass);
+// the tunnel you see while travelling through a wormhole
+const warpPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uWarp: { value: 0 }, uTime: { value: 0 } },
+  vertexShader: VS_QUAD,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uWarp, uTime; varying vec2 vUv;
+    void main(){
+      vec4 base = texture2D(tDiffuse, vUv);
+      if (uWarp < 0.001) { gl_FragColor = base; return; }
+      vec2 c = vUv - 0.5; float r = length(c);
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 12; i++) acc += texture2D(tDiffuse, 0.5 + c * (1.0 - float(i) * 0.03 * uWarp)).rgb;
+      acc /= 12.0;
+      float a = atan(c.y, c.x), h = fract(sin(floor(a * 90.0) * 12.9898) * 43758.5453);
+      float lines = step(0.78, h) * smoothstep(0.06, 0.55, r) * pow(fract(h * 7.0 - uTime * (1.5 + h * 2.5) + r * 2.0), 3.0);
+      vec3 tint = mix(vec3(0.4, 0.6, 1.0), vec3(0.85, 0.5, 1.0), h);
+      vec3 col = mix(base.rgb, acc, uWarp) + tint * lines * uWarp * 1.4 + vec3(0.85, 0.9, 1.0) * pow(uWarp, 3.0) * smoothstep(0.4, 0.0, r);
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+composer.addPass(warpPass);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.75, 0.5, 0.85);
+composer.addPass(bloom);
+const finishPass = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
+  vertexShader: VS_QUAD,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uTime; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    void main(){
+      vec2 c = vUv - 0.5;
+      vec3 col = texture2D(tDiffuse, vUv).rgb;
+      col *= mix(0.55, 1.0, smoothstep(1.05, 0.35, length(c * vec2(1.0, 0.9))));
+      col += (h(vUv * 1000.0 + uTime) - 0.5) * 0.006;
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+    }`
+});
+composer.addPass(finishPass);
+composer.addPass(new OutputPass());
+
+/* ================================================================
+   GLSL helpers
+   ================================================================ */
+const LD_VP = `#include <common>\n#include <logdepthbuf_pars_vertex>\n`;
+const LD_V = `\n#include <logdepthbuf_vertex>\n`;
+const LD_FP = `#include <logdepthbuf_pars_fragment>\n`;
+const LD_F = `\n#include <logdepthbuf_fragment>\n`;
+const NOISE = `
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){
+  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+  i=mod289(i);
+  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+  float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+  p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+  vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
+  return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+}
+float fbm(vec3 p){ float a=0.5,s=0.0; for(int i=0;i<5;i++){ s+=a*snoise(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=0.5; } return s; }
+float fbm3(vec3 p){ float a=0.5,s=0.0; for(int i=0;i<3;i++){ s+=a*snoise(p); p=p*2.03+vec3(1.7,9.2,3.1); a*=0.5; } return s; }
+float ridged(vec3 p){ float a=0.5,s=0.0; for(int i=0;i<4;i++){ float n=max(0.0,1.0-abs(snoise(p))); s+=a*n*n; p=p*2.1+vec3(3.1,1.3,7.7); a*=0.5; } return s; }
+`;
+
+/* ================================================================
+   Textures drawn in code
+   ================================================================ */
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function radialTex(stops, size = 256) {
+  return canvasTex(size, size, (g, w) => { const m = w / 2, grd = g.createRadialGradient(m, m, 0, m, m, m); stops.forEach(([o, c]) => grd.addColorStop(o, c)); g.fillStyle = grd; g.fillRect(0, 0, w, w); });
+}
+const TEX = {
+  corona: radialTex([[0, 'rgba(255,255,255,1)'], [0.08, 'rgba(255,255,255,0.9)'], [0.2, 'rgba(255,255,255,0.35)'], [0.45, 'rgba(255,255,255,0.08)'], [1, 'rgba(255,255,255,0)']]),
+  glow: radialTex([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,0.25)'], [1, 'rgba(255,255,255,0)']], 128),
+  dot: radialTex([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.5)'], [1, 'rgba(255,255,255,0)']], 32),
+  ring: radialTex([[0, 'rgba(255,255,255,0)'], [0.72, 'rgba(255,255,255,0.03)'], [0.9, 'rgba(255,255,255,0.35)'], [0.95, 'rgba(255,255,255,0.12)'], [1, 'rgba(255,255,255,0)']], 128),
+  streak: canvasTex(512, 32, (g) => { const grd = g.createLinearGradient(0, 0, 512, 0); grd.addColorStop(0, 'rgba(255,255,255,0)'); grd.addColorStop(0.5, 'rgba(255,255,255,0.9)'); grd.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = grd; g.fillRect(0, 14, 512, 4); }),
+};
+
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function gauss(R) { let u = 0; while (u === 0) u = R(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * R()); }
+
+// Galaxy shapes. Every galaxy gets its own: the real kinds (spirals, barred spirals, grand-design, fluffy many-armed,
+// lenticular, Sombrero, ellipticals from round to cigar-shaped, ring, irregular, starburst, dwarf), each with its own
+// arms, winding, bulge and bar, so no two look alike. Its stars and its folders follow the same structure as its picture.
+const MORPH_NAMES = { spiral: 'Spiral galaxy', grand: 'Grand-design spiral', barred: 'Barred spiral', flocculent: 'Flocculent spiral', lenticular: 'Lenticular galaxy',
+  sombrero: 'Sombrero galaxy', elliptical: 'Elliptical galaxy', ring: 'Ring galaxy', irregular: 'Irregular galaxy', starburst: 'Starburst galaxy', dwarf: 'Dwarf galaxy' };
+function makeMorph(g) {
+  // the shape says how the folder is organised: lots of subfolders → spiral (more arms for more), only files → elliptical,
+  // a few big subfolders → Sombrero or lenticular, a messy mix of everything → irregular or starburst, huge → barred or grand-design
+  const R = mulberry(g.h ^ 0x5bd1e995), n = g.suns.length, total = g.count, files = g.kids.length - n, mix = g.diversity;
+  let kind;
+  if (n === 0) kind = total < 12 ? 'dwarf' : mix >= 3 ? 'irregular' : 'elliptical';
+  else if (mix >= 4 && n <= 16) kind = total > 300 ? 'starburst' : 'irregular';
+  else if (n <= 3 && files >= n * 4) kind = R() < 0.5 ? 'sombrero' : 'lenticular';
+  else if (n <= 5 && R() < 0.35) kind = 'ring';
+  else if (n > 30) kind = 'flocculent';
+  else if (total > 400) kind = R() < 0.5 ? 'barred' : 'grand';
+  else kind = R() < 0.25 ? 'barred' : 'spiral';
+  const m = { kind, arms: 0, wind: 0, bulge: 0.12, spread: 0.2, bar: 0, ring: 0, flat: 0.5, ex: 1, lane: 0, clumps: null, armBias: 0.8, hii: 1, bright: 1 };
+  if (kind === 'spiral') { m.arms = n <= 6 ? 2 : n <= 14 ? 3 : 4; m.wind = 1.7 + R() * 2.3; m.bulge = 0.07 + R() * 0.15; m.spread = 0.2 + R() * 0.16; m.lane = 1; }
+  else if (kind === 'grand') { m.arms = 2; m.wind = 2.1 + R() * 1.5; m.bulge = 0.09 + R() * 0.08; m.spread = 0.15 + R() * 0.08; m.lane = 1; m.hii = 1.6; }
+  else if (kind === 'barred') { m.arms = 2 + (R() < 0.2 ? 2 : 0); m.wind = 1.7 + R() * 1.6; m.bar = 0.2 + R() * 0.18; m.bulge = 0.08 + R() * 0.06; m.spread = 0.18 + R() * 0.12; m.lane = 1; }
+  else if (kind === 'flocculent') { m.arms = 5 + Math.floor(R() * 4); m.wind = 1.5 + R() * 1.3; m.spread = 0.42 + R() * 0.2; m.bulge = 0.07 + R() * 0.06; m.armBias = 0.86; }
+  else if (kind === 'lenticular') { m.bulge = 0.2 + R() * 0.1; m.armBias = 0.55; m.hii = 0; }
+  else if (kind === 'sombrero') { m.bulge = 0.26 + R() * 0.08; m.armBias = 0.5; m.lane = 2; m.hii = 0.3; }
+  else if (kind === 'elliptical') { m.bulge = 0.26 + R() * 0.12; m.flat = 0.35 + R() * 0.6; m.ex = 1 + R() * 0.7; m.hii = 0; }
+  else if (kind === 'dwarf') { m.bulge = 0.34; m.flat = 0.75; m.ex = 1 + R() * 0.3; m.hii = 0; m.bright = 0.55; }
+  else if (kind === 'ring') { m.ring = 0.55 + R() * 0.2; m.bulge = 0.09 + R() * 0.05; m.armBias = 0.82; m.hii = 1.4; }
+  else {   // irregular, starburst: lumpy clouds of stars
+    const c = []; const k = 4 + Math.floor(R() * 5);
+    for (let i = 0; i < k; i++) { const r = 0.08 + R() * 0.55, a = R() * TAU; c.push([Math.cos(a) * r, Math.sin(a) * r * (0.5 + R() * 0.5), 0.06 + R() * 0.14]); }
+    m.clumps = c; m.hii = kind === 'starburst' ? 4 : 1.4; m.bulge = 0.06;
+  }
+  m.key = kind === 'irregular' || kind === 'starburst' ? `${kind}:${g.h}` :
+    [kind, m.arms, Math.round(m.wind * 3), Math.round(m.bulge * 20), Math.round(m.bar * 10), Math.round(m.ring * 10), Math.round(m.spread * 8), Math.round(m.ex * 4), Math.round(m.flat * 4), g.h % 3].join(':');
+  return m;
+}
+const armAngle = (gt, u, arm) => arm * TAU / gt.arms + gt.wind * Math.log(1 + Math.max(0, u - (gt.bar || 0)) * 6);
+const ROUNDISH = { elliptical: 1, dwarf: 1 };
+function galaxyPoint(gt, R, out, armBias) {
+  const k = gt.kind, bias = Math.min(armBias, gt.armBias);
+  if (ROUNDISH[k] || (!gt.clumps && R() > bias)) {   // the round central bulge (or the whole of an elliptical)
+    const r = Math.abs(gauss(R)) * (ROUNDISH[k] ? gt.bulge : gt.bulge * 1.1), a = R() * TAU, flat = ROUNDISH[k] ? gt.flat : 0.5;
+    out[0] = Math.cos(a) * r * gt.ex; out[2] = Math.sin(a) * r; out[1] = gauss(R) * r * flat; out[3] = 0; return out;
+  }
+  if (k === 'lenticular' || k === 'sombrero') {   // a smooth disk, no arms
+    const r = Math.min(1, -Math.log(1 - R() * 0.97) * 0.24), a = R() * TAU;
+    out[0] = Math.cos(a) * r; out[2] = Math.sin(a) * r; out[1] = gauss(R) * 0.012; out[3] = 1; return out;
+  }
+  if (k === 'ring') {
+    const r = gt.ring + gauss(R) * 0.05, a = R() * TAU;
+    out[0] = Math.cos(a) * r; out[2] = Math.sin(a) * r; out[1] = gauss(R) * 0.012; out[3] = 1; return out;
+  }
+  if (gt.clumps) {
+    const c = gt.clumps[Math.floor(R() * gt.clumps.length)], s = c[2];
+    out[0] = c[0] + gauss(R) * s; out[2] = c[1] + gauss(R) * s; out[1] = gauss(R) * 0.035; out[3] = R() < 0.75 ? 1 : 0; return out;
+  }
+  if (gt.bar && R() < 0.26) {   // the bar through the middle
+    out[0] = (R() * 2 - 1) * gt.bar; out[2] = gauss(R) * 0.032; out[1] = gauss(R) * 0.018; out[3] = 0; return out;
+  }
+  const r0 = gt.bar || 0.05;
+  const r = r0 + Math.pow(R(), 0.85) * (1 - r0), arm = Math.floor(R() * gt.arms);
+  const a = armAngle(gt, r, arm) + gauss(R) * gt.spread * (0.55 + r * 0.7);
+  out[0] = Math.cos(a) * r; out[2] = Math.sin(a) * r; out[1] = gauss(R) * 0.02; out[3] = 1; return out;
+}
+// colours. Each universe leans towards one palette, so universes look different from each other
+const PALETTES = [
+  { arm: [0.62, 0.72, 1.00], core: [1.00, 0.84, 0.64], hii: [1.00, 0.50, 0.70] },   // classic blue and gold
+  { arm: [0.42, 0.66, 1.00], core: [0.88, 0.92, 1.00], hii: [0.45, 0.85, 1.00] },   // sapphire
+  { arm: [1.00, 0.76, 0.48], core: [1.00, 0.66, 0.40], hii: [1.00, 0.42, 0.32] },   // amber
+  { arm: [1.00, 0.62, 0.80], core: [1.00, 0.86, 0.76], hii: [1.00, 0.34, 0.62] },   // rose
+  { arm: [0.48, 0.92, 0.88], core: [1.00, 0.92, 0.74], hii: [0.32, 1.00, 0.72] },   // teal
+  { arm: [0.74, 0.62, 1.00], core: [1.00, 0.84, 0.86], hii: [0.86, 0.42, 1.00] },   // violet
+];
+// A smooth painted picture of each galaxy, laid flat under its real stars.
+// It gives the soft glow of billions of unresolved stars without any smoky blobs.
+const galTexCache = new Map();
+function galaxyTex(gt, pal) {
+  let key = gt.key + '|' + pal;
+  if (!galTexCache.has(key) && galTexCache.size > 40) key = gt.kind + '|' + pal;   // plenty made already: share by kind
+  if (galTexCache.has(key)) return galTexCache.get(key);
+  const P = PALETTES[pal];
+  const rgba = (c, a) => `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${a})`;
+  const t = canvasTex(512, 512, (g, W) => {
+    const R = mulberry(hashName(key)), p = [0, 0, 0, 0], m = W / 2, S = m * 0.95, B = gt.bright;
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, W);
+    g.globalCompositeOperation = 'lighter';
+    const round = !!ROUNDISH[gt.kind], N = round ? 22000 : 34000;
+    for (let i = 0; i < N; i++) {
+      galaxyPoint(gt, R, p, 0.8);
+      const arm = p[3] === 1, s = 1.2 + R() * 1.6;
+      g.fillStyle = arm ? (R() < 0.6 ? rgba(P.arm, 0.15 * B) : `rgba(255,244,230,${0.09 * B})`) : rgba(P.core, 0.1 * B);
+      g.fillRect(m + p[0] * S, m + p[2] * S, s, s);
+    }
+    const knots = Math.round(220 * gt.hii);
+    for (let i = 0; i < knots; i++) {   // pink and blue star-forming knots
+      let tries = 0; do galaxyPoint(gt, R, p, 1); while (p[3] !== 1 && ++tries < 8);
+      if (p[3] !== 1) break;
+      g.fillStyle = rgba(R() < 0.75 ? P.hii : P.arm, 0.35); g.beginPath(); g.arc(m + p[0] * S, m + p[2] * S, 0.8 + R() * 1.8, 0, TAU); g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
+    if (gt.lane === 1) for (let i = 0; i < 2600; i++) {   // dark dust lanes on the inner edge of each arm
+      const u = (gt.bar || 0.1) + Math.pow(R(), 0.8) * 0.75, arm = Math.floor(R() * gt.arms);
+      const a = armAngle(gt, u, arm) - 0.16 + gauss(R) * 0.045, s = 2 + R() * 3;
+      g.fillStyle = 'rgba(0,0,0,0.1)'; g.fillRect(m + Math.cos(a) * u * S, m + Math.sin(a) * u * S, s, s);
+    }
+    if (gt.lane === 2) { g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = W * 0.035; g.beginPath(); g.arc(m, m, S * 0.6, 0, TAU); g.stroke(); }   // the Sombrero's dust ring
+    const tmp = document.createElement('canvas'); tmp.width = tmp.height = W;   // soften into a smooth glow
+    const tg = tmp.getContext('2d'); tg.filter = 'blur(1.5px)'; tg.drawImage(g.canvas, 0, 0);
+    g.globalCompositeOperation = 'copy'; g.drawImage(tmp, 0, 0);
+    g.globalCompositeOperation = 'lighter';
+    const cr = round ? gt.bulge * 2.4 : 0.32, core = g.createRadialGradient(m, m, 0, m, m, m * cr);
+    core.addColorStop(0, rgba(P.core, 0.95 * B)); core.addColorStop(0.22, rgba(P.core, 0.42 * B)); core.addColorStop(1, rgba(P.core, 0));
+    g.save(); g.translate(m, m); g.scale(round ? gt.ex : 1, 1); g.translate(-m, -m); g.fillStyle = core; g.fillRect(0, 0, W, W); g.restore();
+    g.globalCompositeOperation = 'destination-in';
+    const edge = g.createRadialGradient(m, m, m * 0.55, m, m, m); edge.addColorStop(0, 'rgba(0,0,0,1)'); edge.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = edge; g.fillRect(0, 0, W, W);
+  });
+  galTexCache.set(key, t);
+  return t;
+}
+
+/* ================================================================
+   The sky. Painted once into a cube (not every frame) so it costs nothing.
+   Each universe gets its own colours; the space between universes is a dark foam.
+   ================================================================ */
+const sky = new THREE.Group(); scene.add(sky);
+const bakeScene = new THREE.Scene();
+const skyBakeMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, depthTest: false,
+  uniforms: { uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uSeed: { value: 0 }, uMulti: { value: 0 } },
+  vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: NOISE + `uniform vec3 uA; uniform vec3 uB; uniform float uSeed; uniform float uMulti; varying vec3 vDir;
+    void main(){
+      vec3 d = normalize(vDir) + uSeed;
+      float n1 = pow(max(fbm(d * 2.2 + 31.0), 0.0), 2.0), n2 = pow(max(fbm(d * 2.6 + 57.0), 0.0), 2.0);
+      float web = pow(max(0.0, 1.0 - abs(fbm3(d * 4.0 + 9.0))), 6.0);
+      vec3 col;
+      if (uMulti > 0.5) {
+        float foam = pow(max(0.0, 1.0 - abs(fbm(d * 3.0 + 3.0))), 9.0);
+        col = uA * foam * 0.02 + uB * n1 * 0.025 + vec3(0.0006, 0.0006, 0.002);
+      } else {
+        col = uA * n1 * 0.12 + uB * n2 * 0.12 + vec3(0.25, 0.28, 0.45) * web * 0.018 + vec3(0.002, 0.003, 0.007);
+      }
+      gl_FragColor = vec4(col, 1.0);
+    }`
+});
+bakeScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 64, 32), skyBakeMat));
+const skyRT = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+const skyCam = new THREE.CubeCamera(1, 1000, skyRT);
+function bakeSky(a, b, seed, multi) {
+  skyBakeMat.uniforms.uA.value.copy(a); skyBakeMat.uniforms.uB.value.copy(b);
+  skyBakeMat.uniforms.uSeed.value = seed; skyBakeMat.uniforms.uMulti.value = multi ? 1 : 0;
+  skyCam.update(renderer, bakeScene);
+  scene.background = skyRT.texture;
+}
+
+const starMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 }, uDPR: { value: renderer.getPixelRatio() }, uDim: { value: 1 } },
+  vertexShader: LD_VP + `attribute vec3 color; attribute float aSize; attribute float aTw; uniform float uTime; uniform float uDPR; uniform float uDim; varying vec3 vC; varying float vA;
+    void main(){ vC = color; float tw = 0.82 + 0.18 * sin(uTime * (0.6 + fract(aTw) * 1.4) + aTw * 7.0);
+      vA = clamp(aSize / 2.2, 0.25, 1.0) * tw * uDim; gl_PointSize = aSize * uDPR * 1.35; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);` + LD_V + `}`,
+  fragmentShader: LD_FP + `varying vec3 vC; varying float vA; void main(){ ` + LD_F + ` float d = length(gl_PointCoord - 0.5);
+    gl_FragColor = vec4(vC * (exp(-d * d * 38.0) + exp(-d * 9.0) * 0.25) * vA * 1.5, 1.0); }`
+});
+const bgGalaxies = new THREE.Group(), bgBubbles = new THREE.Group();
+sky.add(bgGalaxies); sky.add(bgBubbles);
+bgGalaxies.visible = false;   // tiny far-off galaxy pictures turned into coloured smudges on real screens, so they're off
+(function starfield() {
+  const N = 12000, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N), tw = new Float32Array(N);
+  const temps = [[0.65, 0.75, 1.0], [0.85, 0.9, 1.0], [1.0, 1.0, 1.0], [1.0, 0.93, 0.8], [1.0, 0.78, 0.55], [1.0, 0.62, 0.45]];
+  const v = new V3();
+  for (let i = 0; i < N; i++) {
+    v.randomDirection().multiplyScalar(7000); pos.set([v.x, v.y, v.z], i * 3);
+    col.set(temps[Math.floor(Math.pow(Math.random(), 1.3) * temps.length)], i * 3);
+    size[i] = 0.6 + Math.pow(Math.random(), 7) * 3.2; tw[i] = Math.random() * TAU;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('aSize', new THREE.BufferAttribute(size, 1)); g.setAttribute('aTw', new THREE.BufferAttribute(tw, 1));
+  const p = new THREE.Points(g, starMat); p.frustumCulled = false; p.renderOrder = -9; sky.add(p);
+  bgBubbles.visible = false;
+})();
+
+const dust = (function () {
+  const N = 1500, B = 600, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N * 3; i++) pos[i] = (Math.random() - 0.5) * B;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uB: { value: B }, uScale: { value: 1 }, uDPR: { value: renderer.getPixelRatio() } },
+    vertexShader: LD_VP + `uniform float uB; uniform float uScale; uniform float uDPR; varying float vA;
+      void main(){ float B = uB * uScale; vec3 p = position * uScale; vec3 rel = mod(p - cameraPosition + 0.5 * B, B) - 0.5 * B;
+        vec4 mv = viewMatrix * vec4(cameraPosition + rel, 1.0); float dd = length(rel) / (0.5 * B);
+        vA = smoothstep(1.0, 0.25, dd) * smoothstep(0.0, 0.08, dd); gl_PointSize = uDPR * 1.6; gl_Position = projectionMatrix * mv;` + LD_V + `}`,
+    fragmentShader: LD_FP + `varying float vA; void main(){ ` + LD_F + ` float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.55, 0.6, 0.75) * vA * 0.32 * smoothstep(0.5, 0.0, d), 1.0); }`
+  });
+  const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p);
+  return m;
+})();
+
+/* ================================================================
+   Shaders for worlds, atmospheres, rings and stars
+   ================================================================ */
+const planetVS = LD_VP + NOISE + `
+  attribute vec4 aParams; attribute vec4 aSun; attribute vec3 aSunCol;
+  varying vec3 vObj; varying vec3 vWN; varying vec3 vW; varying vec4 vP; varying vec3 vSun; varying vec3 vSunCol; varying vec3 vV;
+  void main(){
+    vec3 pos = position;
+    if (aParams.w > 0.0) pos *= 1.0 + aParams.w * fbm3(normalize(position) * 0.9 + aParams.y * 17.0);   // gently lumpy asteroids
+    // worlds are positioned relative to the camera, so even a tiny moon far from the centre stays perfectly round
+    vec4 mvp = modelViewMatrix * instanceMatrix * vec4(pos, 1.0);
+    vec4 wp = modelMatrix * instanceMatrix * vec4(pos, 1.0);
+    vObj = normalize(position); vWN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+    vW = wp.xyz; vP = aParams; vSun = aSun.xyz; vSunCol = aSunCol * aSun.w;
+    vV = transpose(mat3(viewMatrix)) * (-mvp.xyz);
+    gl_Position = projectionMatrix * mvp;` + LD_V + `
+  }`;
+const planetFS = LD_FP + NOISE + `
+  uniform float uTime;
+  varying vec3 vObj; varying vec3 vWN; varying vec3 vW; varying vec4 vP; varying vec3 vSun; varying vec3 vSunCol; varying vec3 vV;
+  vec3 pal(float t, vec3 a, vec3 b, vec3 c){ return t < 0.5 ? mix(a, b, t * 2.0) : mix(b, c, t * 2.0 - 1.0); }
+  void main(){` + LD_F + `
+    int ty = int(vP.x + 0.5); float seed = vP.y;
+    vec3 n = normalize(vWN); vec3 L = normalize(vSun - vW); vec3 V = normalize(vV);
+    float ndl = dot(n, L);
+    vec3 sp = vObj * 1.5 + vec3(seed * 13.1, seed * 7.7, seed * 3.3);
+    float lat = abs(vObj.y);
+    vec3 albedo = vec3(0.3); vec3 emiss = vec3(0.0); float spec = 0.0; vec3 atmo = vec3(0.0); float clouds = 0.0;
+    if (ty == 0 || ty == 4) {
+      float h = fbm(sp * 1.25) + 0.08 * (fract(seed * 7.0) - 0.5);
+      float land = smoothstep(0.03, 0.07, h);
+      vec3 deep = ty == 0 ? vec3(0.004, 0.025, 0.09) : vec3(0.0, 0.05, 0.06);
+      vec3 shallow = ty == 0 ? vec3(0.015, 0.11, 0.22) : vec3(0.02, 0.17, 0.15);
+      vec3 ocean = mix(deep, shallow, smoothstep(-0.35, 0.05, h));
+      vec3 lowl = ty == 0 ? vec3(0.11, 0.2, 0.05) : vec3(0.02, 0.15, 0.04);
+      vec3 high = ty == 0 ? vec3(0.36, 0.28, 0.16) : vec3(0.07, 0.24, 0.08);
+      vec3 landC = mix(lowl, high, smoothstep(0.1, 0.42, h + fbm3(sp * 6.0) * 0.08));
+      if (ty == 0) landC = mix(landC, vec3(0.55, 0.45, 0.3), smoothstep(0.2, 0.5, 1.0 - lat) * smoothstep(0.1, 0.4, fbm3(sp * 3.0 + 5.0)) * 0.6);
+      albedo = mix(ocean, landC, land);
+      float ice = smoothstep(0.8, 0.92, lat + h * 0.18);
+      albedo = mix(albedo, vec3(0.8, 0.86, 0.92), ice);
+      spec = (1.0 - land) * (1.0 - ice);
+      vec3 cp = vObj * 2.0 + vec3(uTime * 0.012, 0.0, seed * 5.0);
+      clouds = smoothstep(0.08, 0.5, fbm(cp + fbm3(cp * 2.0) * 0.6)) * 0.9;
+      atmo = ty == 0 ? vec3(0.25, 0.5, 1.0) : vec3(0.3, 0.85, 0.55);
+      float city = land * (1.0 - ice) * smoothstep(0.62, 0.82, snoise(sp * 22.0) * 0.5 + 0.5) * smoothstep(0.1, 0.3, h);
+      if (ty == 0) emiss = vec3(1.0, 0.62, 0.28) * city * smoothstep(0.0, -0.25, ndl) * 1.6 * (1.0 - clouds * 0.7);
+    } else if (ty == 1) {
+      float h = fbm(sp * 1.4); float cr = ridged(sp * 2.6);
+      albedo = pal(clamp(h * 0.6 + 0.5, 0.0, 1.0), vec3(0.18, 0.06, 0.03), vec3(0.5, 0.2, 0.08), vec3(0.72, 0.42, 0.22)) * (0.75 + 0.35 * cr);
+      albedo = mix(albedo, vec3(0.85, 0.82, 0.8), smoothstep(0.86, 0.94, lat + h * 0.1));
+      atmo = vec3(0.9, 0.5, 0.3) * 0.5;
+    } else if (ty == 2) {
+      float h = fbm(sp * 1.6);
+      albedo = mix(vec3(0.28, 0.4, 0.52), vec3(0.62, 0.68, 0.74), smoothstep(-0.4, 0.4, h));
+      float crack = 1.0 - smoothstep(0.0, 0.035, abs(snoise(sp * 3.2)));
+      albedo = mix(albedo, vec3(0.12, 0.3, 0.5), crack * 0.75);
+      spec = 0.2; atmo = vec3(0.6, 0.8, 1.0) * 0.45;
+    } else if (ty == 3) {
+      float h = fbm(sp * 1.5);
+      albedo = vec3(0.05, 0.04, 0.04) * (1.0 + h);
+      float glow = pow(max(0.0, 1.0 - abs(snoise(sp * 2.4 + vec3(0.0, uTime * 0.01, 0.0)))), 18.0) + pow(max(0.0, 1.0 - abs(snoise(sp * 5.0))), 26.0) * 0.5;
+      emiss = vec3(1.8, 0.45, 0.06) * glow * (1.0 + 0.4 * smoothstep(0.0, -0.5, ndl));
+      atmo = vec3(1.0, 0.35, 0.1) * 0.5;
+    } else if (ty == 5) {
+      float f = ridged(sp * 2.0);
+      albedo = mix(vec3(0.08, 0.03, 0.16), vec3(0.42, 0.22, 0.65), f);
+      float vein = pow(max(0.0, 1.0 - abs(snoise(sp * 3.0))), 14.0);
+      emiss = vec3(0.7, 0.35, 1.6) * vein * (0.5 + 0.8 * smoothstep(0.1, -0.4, ndl));
+      spec = 0.9; atmo = vec3(0.65, 0.4, 1.0) * 0.7;
+    } else if (ty == 6 || ty == 7 || ty == 9) {
+      float w = fbm(sp * vec3(0.7, 2.6, 0.7)) * 0.9 + fbm3(vec3(vObj.x * 1.2 + uTime * 0.004, vObj.y * 9.0, vObj.z * 1.2) + seed) * 0.35;
+      float b = vObj.y * (5.0 + fract(seed * 3.3) * 5.0) + w;
+      float t = 0.5 + 0.5 * sin(b * 3.1);
+      vec3 c1, c2, c3;
+      if (ty == 6) { c1 = vec3(0.32, 0.08, 0.28); c2 = vec3(0.75, 0.38, 0.62); c3 = vec3(0.95, 0.78, 0.9); }
+      else if (ty == 7) { c1 = vec3(0.4, 0.25, 0.08); c2 = vec3(0.8, 0.6, 0.3); c3 = vec3(0.97, 0.9, 0.72); }
+      else {
+        float s = fract(seed * 5.13);
+        if (s < 0.25)      { c1 = vec3(0.35, 0.2, 0.12); c2 = vec3(0.72, 0.55, 0.38); c3 = vec3(0.95, 0.88, 0.75); }
+        else if (s < 0.5)  { c1 = vec3(0.04, 0.12, 0.35); c2 = vec3(0.15, 0.35, 0.75); c3 = vec3(0.55, 0.72, 0.95); }
+        else if (s < 0.75) { c1 = vec3(0.55, 0.48, 0.32); c2 = vec3(0.82, 0.74, 0.55); c3 = vec3(0.96, 0.92, 0.8); }
+        else               { c1 = vec3(0.05, 0.25, 0.3);  c2 = vec3(0.3, 0.6, 0.62);   c3 = vec3(0.75, 0.92, 0.9); }
+      }
+      albedo = pal(t, c1, c2, c3);
+      vec3 sc = normalize(vec3(cos(seed * 40.0), (fract(seed * 9.1) - 0.5) * 0.8, sin(seed * 40.0)));
+      float storm = smoothstep(0.16, 0.0, distance(vObj, sc) + fbm3(vObj * 8.0) * 0.05);
+      albedo = mix(albedo, c1 * 1.4 + vec3(0.12, 0.03, 0.0), storm * 0.8);
+      atmo = mix(c2, vec3(0.6, 0.75, 1.0), 0.4) * 0.7;
+    } else {
+      float h = fbm(sp * 2.0); float cr = ridged(sp * 3.5);
+      albedo = vec3(0.32, 0.31, 0.3) * (0.7 + 0.3 * h) * (0.7 + 0.45 * cr);
+    }
+    float diff = max(ndl, 0.0); float term = smoothstep(-0.12, 0.25, ndl);
+    vec3 col = albedo * vSunCol * diff * term;
+    col = mix(col, vSunCol * diff * 0.95, clouds * term);
+    vec3 H = normalize(L + V);
+    col += vSunCol * spec * pow(max(dot(n, H), 0.0), 70.0) * 0.9 * term * (1.0 - clouds);
+    float fres = pow(1.0 - max(dot(n, V), 0.0), 2.6);
+    col += atmo * fres * smoothstep(-0.35, 0.45, ndl) * vSunCol * 0.9;
+    col += emiss + albedo * 0.006;
+    col += vec3(0.45, 0.7, 1.0) * vP.z * (0.04 + fres * 0.9);
+    gl_FragColor = vec4(clamp(col, 0.0, 20.0), 1.0);
+  }`;
+const atmoVS = LD_VP + `attribute vec4 aAtmo; attribute vec4 aSun;
+  varying vec3 vWN; varying vec3 vW; varying vec4 vA; varying vec3 vSun; varying vec3 vV;
+  void main(){ mat4 mw = modelMatrix * instanceMatrix; vec4 wp = mw * vec4(position, 1.0);
+    vec4 mvp = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    vWN = normalize(mat3(mw) * normal); vW = wp.xyz; vA = aAtmo; vSun = aSun.xyz; vV = transpose(mat3(viewMatrix)) * (-mvp.xyz);
+    gl_Position = projectionMatrix * mvp;` + LD_V + `}`;
+const atmoFS = LD_FP + `varying vec3 vWN; varying vec3 vW; varying vec4 vA; varying vec3 vSun; varying vec3 vV;
+  void main(){ ` + LD_F + ` if (vA.w <= 0.0) discard;
+    vec3 V = normalize(vV);
+    float rim = clamp(-dot(normalize(vWN), V), 0.0, 1.0);
+    float I = pow(smoothstep(0.0, 0.33, rim), 1.7);
+    float lit = smoothstep(-0.45, 0.6, dot(normalize(vWN), normalize(vSun - vW)));
+    gl_FragColor = vec4(vA.rgb * I * lit * vA.w * 1.4, 1.0); }`;
+const ringVS = LD_VP + `attribute vec4 aRing; attribute vec4 aSun;
+  varying vec2 vXY; varying vec3 vW; varying vec4 vR; varying vec3 vSun; varying vec3 vC; varying float vRad; varying vec3 vN;
+  void main(){ mat4 mw = modelMatrix * instanceMatrix; vec4 wp = mw * vec4(position, 1.0);
+    vXY = position.xy; vW = wp.xyz; vR = aRing; vSun = aSun.xyz;
+    vC = mat3(mw) * vec3(position.xy, 0.0);   // offset from the planet centre, exact (no big-number subtraction)
+    vRad = length(mw[0].xyz); vN = normalize(mat3(mw) * vec3(0.0, 0.0, 1.0));
+    gl_Position = projectionMatrix * (modelViewMatrix * instanceMatrix * vec4(position, 1.0));` + LD_V + `}`;
+const ringFS = LD_FP + NOISE + `varying vec2 vXY; varying vec3 vW; varying vec4 vR; varying vec3 vSun; varying vec3 vC; varying float vRad; varying vec3 vN;
+  void main(){ ` + LD_F + `
+    float r = length(vXY); float t = (r - 1.45) / 1.1;
+    float fw = min(fwidth(t), 1.0);   // measured before any discard; fades out bands finer than a pixel so rings never shimmer
+    if (t < 0.0 || t > 1.0) discard;
+    float s = vR.x;
+    float b1 = 0.35 * snoise(vec3(t * 38.0, s * 11.0, 0.0)) * (1.0 - smoothstep(0.012, 0.03, fw));
+    float b2 = 0.3 * snoise(vec3(t * 140.0, s * 3.0, 1.0)) * (1.0 - smoothstep(0.003, 0.008, fw));
+    float bands = clamp(0.5 + b1 + b2, 0.0, 1.0);
+    float gap = smoothstep(0.015, 0.04, abs(t - 0.58 - fract(s * 3.0) * 0.12));
+    float a = bands * gap * smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.82, t) * vR.y;
+    vec3 L = normalize(vSun - vW); vec3 w = vC; float along = dot(w, L);
+    float shadow = (along < 0.0 && length(w - L * along) < vRad) ? 0.12 : 1.0;
+    float lit = 0.25 + 0.75 * abs(dot(normalize(vN), L));
+    vec3 col = mix(vec3(0.55, 0.47, 0.38), vec3(0.92, 0.86, 0.76), bands) * lit * shadow * 1.1;
+    if (!(a > 0.0)) discard;   // also drops any NaN so it can never spread through the glow
+    gl_FragColor = vec4(col, min(a, 1.0)); }`;
+const sunVS = LD_VP + `varying vec3 vObj; varying vec3 vWN; varying vec3 vW;
+  void main(){ vObj = normalize(position); vWN = normalize(mat3(modelMatrix) * normal); vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;` + LD_V + `}`;
+const sunFS = LD_FP + NOISE + `uniform float uTime; uniform vec3 uColor; uniform float uSeed;
+  varying vec3 vObj; varying vec3 vWN; varying vec3 vW;
+  void main(){ ` + LD_F + `
+    vec3 p = vObj * 3.0 + uSeed * 10.0;
+    float g = fbm(p + vec3(0.0, uTime * 0.02, uTime * 0.015));
+    float gran = snoise(vObj * 28.0 + uTime * 0.08) * 0.5 + 0.5;
+    float spots = smoothstep(0.42, 0.55, fbm3(vObj * 2.2 + uSeed * 3.0 + uTime * 0.003));
+    float mu = max(dot(normalize(vWN), normalize(cameraPosition - vW)), 0.0);
+    vec3 c = uColor * (0.8 + g * 0.6 + gran * 0.3) * (0.35 + 0.65 * pow(mu, 0.45));
+    c = mix(c, uColor * 0.5, spots * 0.7);
+    c += vec3(1.0, 0.85, 0.6) * pow(1.0 - mu, 3.0) * 0.6 * uColor;
+    gl_FragColor = vec4(c, 1.0); }`;
+
+/* ================================================================
+   One detailed black hole. It moves to whichever galaxy you're in.
+   ================================================================ */
+const BH_R = 30;
+const blackHole = (function () {
+  const g = new THREE.Group();
+  const horizon = new THREE.Mesh(new THREE.SphereGeometry(BH_R, 64, 48), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  horizon.renderOrder = 1; g.add(horizon);
+  const inner = BH_R * 1.55, outer = BH_R * 7.5;
+  const diskMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uIn: { value: inner }, uOut: { value: outer } },
+    vertexShader: LD_VP + `varying vec2 vXY; varying vec3 vW; varying vec3 vT;
+      void main(){ vXY = position.xy; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz;
+        vec2 tn = normalize(vec2(-position.y, position.x)); vT = normalize(mat3(modelMatrix) * vec3(tn, 0.0));
+        gl_Position = projectionMatrix * viewMatrix * wp;` + LD_V + `}`,
+    fragmentShader: LD_FP + NOISE + `uniform float uTime, uIn, uOut; varying vec2 vXY; varying vec3 vW; varying vec3 vT;
+      void main(){ ` + LD_F + `
+        float r = length(vXY); float t = (r - uIn) / (uOut - uIn);
+        if (t < 0.0 || t > 1.0) discard;
+        float a = atan(vXY.y, vXY.x) - uTime * 0.9 * pow(uIn / r, 1.5);
+        vec2 q = vec2(cos(a), sin(a));
+        float turb = fbm(vec3(q * (2.0 + t * 3.0), t * 6.0)) * 0.5 + 0.5;
+        float streak = snoise(vec3(q * 1.5, t * 40.0)) * 0.5 + 0.5;
+        float heat = pow(1.0 - t, 2.2);
+        vec3 col = mix(vec3(0.9, 0.22, 0.05), vec3(1.0, 0.62, 0.25), smoothstep(0.0, 0.5, heat));
+        col = mix(col, vec3(1.0, 0.95, 0.88), smoothstep(0.55, 1.0, heat));
+        float I = heat * (0.35 + 1.0 * turb * (0.55 + 0.45 * streak)) * 0.85 + 0.02 * turb;
+        float beam = clamp(1.0 + 0.7 * dot(normalize(vT), normalize(cameraPosition - vW)), 0.3, 1.7);
+        I *= beam * sqrt(beam);
+        gl_FragColor = vec4(col * I * smoothstep(0.0, 0.05, t) * smoothstep(1.0, 0.55, t), 1.0); }`
+  });
+  const disk = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 256, 24), diskMat);
+  disk.rotation.x = -Math.PI / 2;
+  const tilt = new THREE.Group(); tilt.rotation.z = 0.12; tilt.rotation.x = 0.06; tilt.add(disk); g.add(tilt);
+  const photon = new THREE.Mesh(new THREE.PlaneGeometry(BH_R * 6, BH_R * 6), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: LD_VP + `varying vec2 vUv; void main(){ vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);` + LD_V + `}`,
+    fragmentShader: LD_FP + `varying vec2 vUv; void main(){ ` + LD_F + ` float d = length(vUv);
+      float ring = exp(-pow((d - 0.358) / 0.008, 2.0)) * 1.1 + exp(-pow((d - 0.37) / 0.05, 2.0)) * 0.12;
+      gl_FragColor = vec4(vec3(1.0, 0.82, 0.6) * ring, 1.0); }`
+  }));
+  photon.renderOrder = 3; g.add(photon);
+  g.visible = false; scene.add(g);
+  return { group: g, diskMat, photon };
+})();
+
+/* ================================================================
+   Your files as a multiverse
+   home (you)  →  universes (top folders)  →  galaxies  →  star systems  →  ringed giants  →  …
+   Files orbit whatever folder they're in.
+   ================================================================ */
+let bodies = [], home = null, universes = [], galaxies = [], allSuns = [], multiR = 10000, FRAME = 0;
+// kinds of stars: small folders are red dwarfs, big ones blue giants, with a few red giants and white dwarfs among them
+const STAR_CLASSES = [
+  { name: 'Red dwarf', c: [1.0, 0.46, 0.28], k: 0.72 },
+  { name: 'Orange star', c: [1.0, 0.66, 0.36], k: 0.88 },
+  { name: 'Yellow star', c: [1.0, 0.86, 0.6], k: 1 },
+  { name: 'White star', c: [0.95, 0.95, 1.0], k: 1.08 },
+  { name: 'Blue giant', c: [0.58, 0.72, 1.0], k: 1.3 },
+  { name: 'Red giant', c: [1.0, 0.5, 0.3], k: 1.5 },
+  { name: 'White dwarf', c: [0.86, 0.92, 1.0], k: 0.5 },
+];
+function starClass(s) {
+  if (s.count > 4 && s.count < 200 && s.seed < 0.1) return 5;
+  if (s.count < 40 && s.seed > 0.93) return 6;
+  return s.count < 6 ? 0 : s.count < 20 ? 1 : s.count < 60 ? 2 : s.count < 180 ? 3 : 4;
+}
+const CORE_LIGHT = new THREE.Color(1.0, 0.82, 0.62);
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new V3();
+
+function hashName(s, h) { h = h || 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function relOf(b) { const parts = []; for (let x = b; x; x = x.parent) parts.push(x.name); return parts.reverse().join('/'); }
+function chainOf(b) { const c = []; for (let x = b; x; x = x.parent) c.push(x); return c.reverse(); }
+
+function ingest(data) {
+  if (data.name) return { P: data.parent, D: data.dir, S: data.size, N: data.name };
+  const ns = data.nodes;
+  return { P: ns.map(n => n.parent == null ? -1 : n.parent), D: ns.map(n => n.dir ? 1 : 0), S: ns.map(n => n.size || 0), N: ns.map(n => n.name) };
+}
+
+const K = { home: 30, universe: 30, galaxy: 220, sun: 26, giant: 5 };
+function shrinkSystem(root, f) {
+  root.extent *= f; if (root.viewR) root.viewR *= f;
+  // nothing gets smaller than 0.03 (so it stays visible) and moons never end up inside their planet
+  const walk = n => { for (const c of n.kids) { if (c.kind !== 'planet' && c.kind !== 'giant') continue; c.radius = Math.max(c.radius * f, 0.01); c.orbitR = Math.max(c.orbitR * f, (n.radius + c.radius) * 1.8); c.extent *= f; if (c.viewR) c.viewR *= f; walk(c); } };
+  walk(root);
+}
+function layoutSystem(p) {
+  const files = [], dirs = [];
+  for (const c of p.kids) { if (!c.dir) files.push(c); else if (c.kind === 'giant') dirs.push(c); }
+  files.sort((a, b) => b.size - a.size);
+  const wide = p.kind === 'galaxy' || p.kind === 'home' || p.kind === 'universe';
+  const maxOwn = wide ? 12 : p.kind === 'sun' ? 9 : 6;
+  const own = files.slice(0, maxOwn), belt = files.slice(maxOwn);
+  const moonHost = p.kind === 'giant';
+  for (const c of own) c.radius = (0.45 + 0.23 * Math.log10(c.size + 10)) * (moonHost ? 0.42 : p.kind === 'galaxy' ? 1.6 : 1);
+  for (const c of belt) { c.radius = (0.18 + 0.06 * Math.log10(c.size + 10)) * (moonHost ? 0.6 : 1); c.belt = true; }
+  for (const d of dirs) {
+    layoutSystem(d);
+    // folders nested deep inside each other would otherwise double in size at every level and blow the whole map up,
+    // so each moon system is shrunk to fit snugly around its giant (like real moons do)
+    const cap = d.radius * 8;
+    if (d.extent > cap) shrinkSystem(d, cap / d.extent);
+  }
+  const gap = p.kind === 'galaxy' ? 40 : moonHost ? 1.3 : 7;
+  let r = p.kind === 'galaxy' ? BH_R * 9 : p.radius * (moonHost ? 2.0 : 2.6);
+  if (moonHost && p.kids.length) r = Math.max(r, p.radius * 2.7 + 1);
+  for (const c of own.concat(dirs)) { const ext = c.kind === 'giant' ? Math.max(c.extent, c.radius * 2.7) : c.radius; r += ext + gap; c.orbitR = r; r += ext; }
+  p.viewR = r;   // the part worth framing: the named planets, not the far-out belt
+  if (belt.length) {
+    const bw = Math.max(gap * 2, Math.sqrt(belt.length) * (moonHost ? 0.6 : 2.6)), b0 = r + gap * 1.5;
+    for (const c of belt) c.orbitR = b0 + c.R() * bw;
+    r = b0 + bw;
+  }
+  p.extent = r;
+  for (const c of own.concat(dirs, belt)) {
+    _e.set((c.R() - 0.5) * (c.belt ? 0.12 : 0.08) + (moonHost ? 0.05 : 0), c.R() * TAU, 0, 'YXZ'); _q.setFromEuler(_e);
+    _v.set(1, 0, 0).applyQuaternion(_q); c.ux = _v.x; c.uy = _v.y; c.uz = _v.z;
+    _v.set(0, 0, 1).applyQuaternion(_q); c.vx = _v.x; c.vy = _v.y; c.vz = _v.z;
+    c.omega = K[p.kind] / Math.pow(c.orbitR, 1.5) * (c.belt ? 0.9 + c.R() * 0.2 : 1);
+    _q.setFromEuler(_e.set((c.R() - 0.5) * 0.9, c.R() * TAU, (c.R() - 0.5) * 0.5, 'XYZ')); c.tx = _q.x; c.ty = _q.y; c.tz = _q.z; c.tw = _q.w;
+    c.spin = (0.05 + c.R() * 0.15) * (c.kind === 'giant' ? 1.6 : 1);
+  }
+}
+
+// keep things from overlapping: try spots on a growing shell until one is free
+function scatter(items, centerR, radiusOf, gap, flat) {
+  const placed = [{ x: 0, y: 0, z: 0, r: centerR }];
+  const order = items.slice().sort((a, b) => radiusOf(b) - radiusOf(a));
+  let shell = centerR + (order[0] ? radiusOf(order[0]) * 1.5 : 1000);
+  for (const it of order) {
+    const r = radiusOf(it); let x = 0, y = 0, z = 0;
+    for (let tries = 0; tries < 400; tries++) {
+      _v.set(it.R() * 2 - 1, (it.R() * 2 - 1) * flat, it.R() * 2 - 1); if (_v.lengthSq() < 1e-4) _v.set(1, 0, 0); _v.normalize();
+      const d = shell * (0.75 + it.R() * 0.5); x = _v.x * d; y = _v.y * d; z = _v.z * d;
+      let ok = true;
+      for (const p of placed) { const dx = p.x - x, dy = p.y - y, dz = p.z - z; if (dx * dx + dy * dy + dz * dz < Math.pow((p.r + r) * 1.12 + gap, 2)) { ok = false; break; } }
+      if (ok) break;
+      shell *= 1.03;
+    }
+    it._px = x; it._py = y; it._pz = z; placed.push({ x, y, z, r });
+  }
+  return Math.max(centerR * 2, ...placed.map(p => Math.hypot(p.x, p.y, p.z) + p.r));
+}
+
+// star systems ride along the galaxy's arms (or its bar), so the picture and the folders line up
+function placeSuns(g) {
+  const gt = g.morph, n = g.suns.length;
+  const k = Math.max(320, g._med * 2.4, (g.gR * 0.86 - g._r0) / Math.sqrt(n + 0.5));
+  const maxExt = Math.max(0, ...g.suns.map(s => s.extent));
+  const onRing = gt.kind === 'ring' && n > 0 && TAU * gt.ring * g.gR / n > maxExt * 2.4 + 400;
+  g.suns.forEach((s, i) => {
+    const r = Math.min(g._r0 + k * Math.sqrt(i + 0.5), g.gR * 0.92 / (ROUNDISH[gt.kind] ? gt.ex : 1)), u = r / g.gR;
+    let a, y = (s.R() - 0.5) * r * (ROUNDISH[gt.kind] ? 0.5 * gt.flat : 0.04), rr = r;
+    if (gt.bar && u < gt.bar) a = (i % 2) * Math.PI + (s.R() - 0.5) * 0.12;
+    else if (gt.arms) a = armAngle(gt, u, i % gt.arms) + (s.R() - 0.5) * 0.4;
+    else if (onRing) { a = i / n * TAU + (s.R() - 0.5) * 0.2; rr = g.gR * gt.ring; }
+    else a = i * 2.39996;   // the golden angle: spreads them evenly, like seeds in a sunflower
+    s.lx = Math.cos(a) * rr * (ROUNDISH[gt.kind] ? gt.ex : 1); s.ly = y; s.lz = Math.sin(a) * rr;
+  });
+}
+function build(data) {
+  const { P, D, S, N } = ingest(data);
+  const n = N.length;
+  bodies = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const par = P[i] >= 0 ? bodies[P[i]] : null;
+    const h = hashName(N[i], par ? par.h : 0);
+    const b = { id: i, name: N[i], dir: !!D[i], size: S[i] || 0, parent: par, depth: par ? par.depth + 1 : 0, count: 0, kids: [],
+      h, R: mulberry(h), kind: 'planet', radius: 1, x: 0, y: 0, z: 0, fr: -1, fixed: false,
+      orbitR: 0, omega: 0, phase: 0, ux: 1, uy: 0, uz: 0, vx: 0, vy: 0, vz: 1, tx: 0, ty: 0, tz: 0, tw: 1, spin: 0, spinPhase: 0,
+      bytes: D[i] ? 0 : (S[i] || 0), extent: 0, belt: false, light: null, sys: null, galaxy: null, universe: null, ptype: 8, idx: -1, mesh: null };
+    b.seed = b.R(); b.phase = b.R() * TAU; b.spinPhase = b.R() * TAU;
+    bodies[i] = b;
+    if (par) par.kids.push(b);
+  }
+  for (let i = n - 1; i > 0; i--) { const b = bodies[i]; if (b.parent) { b.parent.count += b.count + 1; b.parent.bytes += b.bytes; } }
+
+  for (const b of bodies) {
+    if (!b.parent) { b.kind = 'home'; b.fixed = true; }
+    else if (b.dir && b.depth === 1) { b.kind = 'universe'; b.fixed = true; }
+    else if (b.dir && b.depth === 2) { b.kind = 'galaxy'; b.fixed = true; b.radius = BH_R; }
+    else if (b.dir && b.depth === 3) { b.kind = 'sun'; b.radius = 7 + 2.3 * Math.log2(b.count + 1); }
+    else if (b.dir) { b.kind = 'giant'; b.radius = (b.depth === 4 ? 2.4 : 1.5) + (b.depth === 4 ? 1.05 : 0.7) * Math.log2(b.count + 1); }
+    else { b.kind = 'planet'; b.ptype = KINDS[kindOf(b)].type; }
+    b.universe = b.kind === 'universe' ? b : b.parent ? b.parent.universe : null;
+    b.galaxy = b.kind === 'galaxy' ? b : b.parent ? b.parent.galaxy : null;
+  }
+  home = bodies[0];
+  home.radius = 9 + 2 * Math.log2(home.kids.filter(k => !k.dir).length + 1);
+  home.color = new THREE.Color(1.0, 0.86, 0.62);
+  universes = bodies.filter(b => b.kind === 'universe');
+  galaxies = bodies.filter(b => b.kind === 'galaxy');
+  allSuns = bodies.filter(b => b.kind === 'sun');
+
+  layoutSystem(home);
+  for (const s of allSuns) { s.sclass = starClass(s); const C = STAR_CLASSES[s.sclass]; s.radius *= C.k; layoutSystem(s); s.color = new THREE.Color(...C.c); }
+
+  // what each galaxy mostly holds decides its colour; how mixed it is helps decide its shape
+  const KIND_PAL = { image: 1, video: 3, slides: 3, audio: 2, code: 5, sheet: 4, pdf: 0, doc: 0, other: 0 };
+  for (const g of galaxies) {
+    const tally = {}; let nf = 0;
+    const walk = b => { for (const c of b.kids) { if (c.dir) walk(c); else { const k = kindOf(c); tally[k] = (tally[k] || 0) + 1; nf++; } } };
+    walk(g);
+    const top = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+    g.mostly = top.length ? top[0][0] : 'other';
+    g.pal = KIND_PAL[g.mostly];
+    g.diversity = top.filter(([, c]) => c >= nf * 0.15).length;
+  }
+  for (const g of galaxies) {
+    layoutSystem(g);
+    g.suns = g.kids.filter(k => k.kind === 'sun').sort((a, b) => b.count - a.count);
+    g.morph = makeMorph(g);   // its own shape: spiral, barred, elliptical, ring, irregular and more
+    g.spinRate = 0.0035 * (0.7 + g.seed * 0.6); g.spin0 = g.seed * TAU;   // galaxies turn, slowly
+    g.q = new THREE.Quaternion().setFromEuler(new THREE.Euler((g.R() - 0.5) * 2.2, g.R() * TAU, (g.R() - 0.5) * 2.2));
+    const exts = g.suns.map(s => s.extent).sort((a, b) => a - b);
+    g._med = exts.length ? exts[exts.length >> 1] : 200;
+    g._r0 = g.extent + 450;
+    g.gR = Math.max(g._r0 + Math.max(320, g._med * 2.4) * Math.sqrt(g.suns.length + 1) + (exts[exts.length - 1] || 0), g._r0 + 900);
+  }
+
+  // each universe: a bright core with its loose files, and its galaxies spread well apart through space around it
+  for (const U of universes) {
+    U.radius = 10 + 2 * Math.log2(U.kids.filter(k => !k.dir).length + 1);
+    const hue = (U.h % 997) / 997;   // every universe has its own colour
+    U.color = new THREE.Color().setHSL(hue, 0.5, 0.82);
+    U.tintA = new THREE.Color().setHSL(hue, 0.75, 0.55);
+    U.tintB = new THREE.Color().setHSL((hue + 0.08 + U.seed * 0.2) % 1, 0.6, 0.45);
+    U.flat = 0.35 + U.R() * 0.3;   // and its own shape: some flat, some round
+    layoutSystem(U);
+    const gs = U.kids.filter(k => k.kind === 'galaxy');
+    U.gals = gs;
+    // galaxies in one universe are drawn at comparable sizes so none of them vanish
+    const maxGR = Math.max(0, ...gs.map(g => g.gR));
+    for (const g of gs) g.gR = Math.max(g.gR, maxGR * 0.45, 2200);
+    for (const g of gs) placeSuns(g);
+    const bigGR = Math.max(2200, ...gs.map(g => g.gR));
+    U.uR = scatter(gs, U.extent + 1500 + bigGR * 0.5, g => g.gR, bigGR * 1.6, U.flat);
+    for (const g of gs) {
+      g.x = g._px; g.y = g._py; g.z = g._pz;
+      g.normal = new V3(0, 1, 0).applyQuaternion(g.q);
+    }
+    U.nebulae = placeNebulae(U, gs);
+    // how it looks from outside: a bubble in the multiverse
+    U.bR = 220 + 110 * Math.log2(U.count + 1);
+    U.s = U.bR / U.uR;   // how much it's shrunk when seen from the multiverse
+  }
+  const bigU = Math.max(300, ...universes.map(U => U.bR));
+  multiR = scatter(universes, home.extent + 900, U => U.bR, bigU * 0.35, 0.6);
+  for (const U of universes) { U.bx = U._px; U.by = U._py; U.bz = U._pz; }
+
+  for (const b of bodies) {
+    let a = b.parent;
+    while (a && a.kind !== 'sun' && a.kind !== 'galaxy' && a.kind !== 'home' && a.kind !== 'universe') a = a.parent;
+    b.sys = a || b; b.light = a || b;
+  }
+  for (const s of [home, ...universes, ...galaxies, ...allSuns]) s.worlds = [];
+  for (const b of bodies) if ((b.kind === 'planet' || b.kind === 'giant') && b.sys.worlds) b.sys.worlds.push(b);
+}
+
+/* ================================================================
+   Where things are right now
+   ================================================================ */
+const clockStart = performance.now();
+let pausedAt = 0, pausedTotal = 0, T = 0;
+const clockTime = () => (performance.now() - clockStart - pausedTotal) / 1000;
+const _pv = new V3();
+const galAngle = g => g.spin0 + g.spinRate * T;
+function pos(b) {
+  if (b.fixed || b.fr === FRAME) return b;
+  if (b.kind === 'sun') {   // star systems ride along as their galaxy turns
+    const g = b.galaxy, a = galAngle(g), c = Math.cos(a), s = Math.sin(a);
+    _pv.set(b.lx * c + b.lz * s, b.ly, -b.lx * s + b.lz * c).applyQuaternion(g.q);
+    b.x = g.x + _pv.x; b.y = g.y + _pv.y; b.z = g.z + _pv.z; b.fr = FRAME; return b;
+  }
+  const p = pos(b.parent), a = b.phase + b.omega * T, c = Math.cos(a) * b.orbitR, s = Math.sin(a) * b.orbitR;
+  b.x = p.x + b.ux * c + b.vx * s; b.y = p.y + b.uy * c + b.vy * s; b.z = p.z + b.uz * c + b.vz * s; b.fr = FRAME;
+  return b;
+}
+const vecOf = b => { pos(b); return new V3(b.x, b.y, b.z); };
+const dist2 = (b, v) => { pos(b); const dx = b.x - v.x, dy = b.y - v.y, dz = b.z - v.z; return dx * dx + dy * dy + dz * dz; };
+
+/* ================================================================
+   Galaxies and universes, drawn from real 3D stars plus soft glowing gas, always slowly turning.
+   A universe seen from outside is a small copy of its actual galaxies, so flying in is one smooth zoom.
+   ================================================================ */
+const RING_FLAT = new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), -Math.PI / 2);
+const uniGroup = new THREE.Group(); scene.add(uniGroup);       // galaxies of the universe you're in
+const multiGroup = new THREE.Group(); scene.add(multiGroup);   // universes, out in the multiverse
+function disposeGroup(grp) {
+  grp.children.slice().forEach(c => { grp.remove(c); c.traverse(o => {
+    if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+    if (o.material && !o.material.userData.shared) o.material.dispose();
+  }); });
+}
+
+// crisp stars: a pixel or two each, sized by distance
+const cloudMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uPx: { value: 500 }, uDPR: { value: 1 }, uOpacity: { value: 1 } },
+  vertexShader: LD_VP + `attribute vec3 color; attribute float aS; uniform float uPx; uniform float uDPR; uniform float uOpacity; varying vec3 vC; varying float vA;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(-mv.z, 0.001);
+      float scale = length(modelMatrix[0].xyz);
+      float px = aS * scale * 0.0016 / d * uPx;
+      gl_PointSize = clamp(px, 1.0, 2.4) * uDPR;
+      vA = uOpacity * clamp(px * 1.1, 0.1, 0.9); vC = color; gl_Position = projectionMatrix * mv;` + LD_V + `}`,
+  fragmentShader: LD_FP + `varying vec3 vC; varying float vA; void main(){ ` + LD_F + ` float d = length(gl_PointCoord - 0.5);
+    gl_FragColor = vec4(vC * vA * smoothstep(0.5, 0.1, d) * 1.4, 1.0); }`
+});
+cloudMat.userData.shared = true;
+
+// small soft glows: the pink and blue star-forming knots along a galaxy's arms
+const gasMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uPx: { value: 500 }, uOpacity: { value: 1 } },
+  vertexShader: LD_VP + `attribute vec3 color; attribute float aS; uniform float uPx; uniform float uOpacity; varying vec3 vC; varying float vA;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(-mv.z, 0.001);
+      float scale = length(modelMatrix[0].xyz);
+      float px = aS * scale / d * uPx;
+      gl_PointSize = clamp(px, 1.0, 256.0);
+      vA = uOpacity * smoothstep(1.5, 10.0, px) * (1.0 - smoothstep(150.0, 256.0, px));
+      vC = color; gl_Position = projectionMatrix * mv;` + LD_V + `}`,
+  fragmentShader: LD_FP + `varying vec3 vC; varying float vA; void main(){ ` + LD_F + ` vec2 q = gl_PointCoord - 0.5; float d2 = dot(q, q) * 4.0;
+    gl_FragColor = vec4(vC * vA * exp(-d2 * 3.5) * (1.0 - smoothstep(0.7, 1.0, d2)), 1.0); }`
+});
+gasMat.userData.shared = true;
+
+// folders inside a galaxy show as bright, labelled stars that are easy to pick out
+const sunGlowMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uPx: { value: 500 }, uDPR: { value: 1 }, uOpacity: { value: 1 } },
+  vertexShader: LD_VP + `attribute vec3 color; attribute float aR; uniform float uPx; uniform float uDPR; uniform float uOpacity; varying vec3 vC; varying float vI;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(-mv.z, 0.001);
+      float px = aR * 10.0 / d * uPx; gl_PointSize = clamp(px, 7.0 * uDPR, 60.0 * uDPR);
+      vI = smoothstep(120.0 * uDPR, 40.0 * uDPR, px) * uOpacity;
+      vC = color; gl_Position = projectionMatrix * mv;` + LD_V + `}`,
+  fragmentShader: LD_FP + `varying vec3 vC; varying float vI; void main(){ ` + LD_F + ` float d = length(gl_PointCoord - 0.5);
+    gl_FragColor = vec4(vC * (exp(-d * d * 90.0) * 2.0 + exp(-d * 9.0) * 0.35) * vI, 1.0); }`
+});
+sunGlowMat.userData.shared = true;
+
+function pointsGeo(n, fill) {
+  const pp = new Float32Array(n * 3), col = new Float32Array(n * 3), sz = new Float32Array(n);
+  for (let i = 0; i < n; i++) fill(i, pp, col, sz);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pp, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setAttribute('aS', new THREE.BufferAttribute(sz, 1));
+  return geo;
+}
+let cloudOp = 1, gasOp = 1;   // set every frame: thinner right next to a black hole so it stays black
+const WHITE_STAR = [1.0, 0.95, 0.88], OLD_STAR = [1.0, 0.76, 0.52];
+// The same seed every time, so a small preview is exactly the first stars of the full galaxy.
+function galaxyStars(g, n) {
+  const gt = g.morph, P = PALETTES[g.pal], R = mulberry(g.h ^ 99), p = [0, 0, 0, 0];
+  return pointsGeo(n, (i, pp, col, sz) => {
+    galaxyPoint(gt, R, p, 0.78);
+    pp[i * 3] = p[0]; pp[i * 3 + 1] = p[1]; pp[i * 3 + 2] = p[2];
+    const k = R(), arm = p[3] === 1;
+    const c = arm ? (k < 0.5 ? P.arm : k < 0.975 ? WHITE_STAR : P.hii) : (k < 0.8 ? P.core : OLD_STAR);
+    const br = 0.3 + Math.pow(R(), 1.5) * 0.9;
+    col[i * 3] = c[0] * br; col[i * 3 + 1] = c[1] * br; col[i * 3 + 2] = c[2] * br;
+    sz[i] = 0.5 + Math.pow(R(), 3) * 1.6;
+  });
+}
+// small glowing star-forming knots along the arms (not smoke)
+function galaxyKnots(g, n) {
+  const gt = g.morph, P = PALETTES[g.pal], R = mulberry(g.h ^ 77), p = [0, 0, 0, 0];
+  return pointsGeo(n, (i, pp, col, sz) => {
+    let tries = 0; do galaxyPoint(gt, R, p, 1); while (p[3] !== 1 && ++tries < 8);
+    pp[i * 3] = p[0]; pp[i * 3 + 1] = p[1]; pp[i * 3 + 2] = p[2];
+    const c = R() < 0.7 ? P.hii : P.arm, br = 0.05 + R() * 0.07;
+    col[i * 3] = c[0] * br; col[i * 3 + 1] = c[1] * br; col[i * 3 + 2] = c[2] * br;
+    sz[i] = 0.007 + R() * 0.013;
+  });
+}
+const discGeo = new THREE.PlaneGeometry(2 / 0.95, 2 / 0.95); discGeo.rotateX(-Math.PI / 2); discGeo.userData.shared = true;
+function addGalaxy(parent, g, nStars, nKnots, withSuns, boost) {
+  const gt = g.morph, P = PALETTES[g.pal], ell = !!ROUNDISH[gt.kind];
+  const grp = new THREE.Group(); grp.position.set(g.x, g.y, g.z);
+  const spin = new THREE.Group(); grp.add(spin);
+  const op = { v: 1 };   // how strongly it's drawn: neighbours fade back while you're inside a galaxy
+  const dmat = { map: galaxyTex(gt, g.pal), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 };
+  const disc = ell ? new THREE.Sprite(new THREE.SpriteMaterial(dmat)) : new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ ...dmat, side: THREE.DoubleSide }));
+  disc.scale.setScalar(ell ? g.gR * 2 / 0.95 : g.gR); disc.frustumCulled = false;
+  if (ell) disc.material.rotation = g.seed * TAU;
+  (ell ? grp : spin).add(disc);
+  const stars = new THREE.Points(galaxyStars(g, nStars), cloudMat); stars.scale.setScalar(g.gR); stars.frustumCulled = false; spin.add(stars);
+  stars.onBeforeRender = (r, s, c, geo, mat) => { mat.uniforms.uOpacity.value = cloudOp * op.v * boost; mat.uniformsNeedUpdate = true; };
+  if (nKnots && !ell) {
+    const kn = new THREE.Points(galaxyKnots(g, nKnots), gasMat); kn.scale.setScalar(g.gR); kn.frustumCulled = false; spin.add(kn);
+    kn.onBeforeRender = (r, s, c, geo, mat) => { mat.uniforms.uOpacity.value = gasOp * op.v; mat.uniformsNeedUpdate = true; };
+  }
+  const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: new THREE.Color(...P.core), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.3 }));
+  core.scale.setScalar(g.gR * 0.16); grp.add(core);
+  if (withSuns && g.suns.length) {   // its folders, as bright stars riding the arms
+    const S = g.suns.length, sp = new Float32Array(S * 3), sc = new Float32Array(S * 3), sr = new Float32Array(S);
+    g.suns.forEach((s, i) => { sp.set([s.lx, s.ly, s.lz], i * 3); sc.set([s.color.r * 1.3, s.color.g * 1.3, s.color.b * 1.3], i * 3); sr[i] = s.radius; });
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('color', new THREE.BufferAttribute(sc, 3)); sg.setAttribute('aR', new THREE.BufferAttribute(sr, 1));
+    const glow = new THREE.Points(sg, sunGlowMat); glow.frustumCulled = false; spin.add(glow);
+    glow.onBeforeRender = (r, s, c, geo, mat) => { mat.uniforms.uOpacity.value = op.v; mat.uniformsNeedUpdate = true; };
+  }
+  parent.add(grp);
+  return { grp, spin, core, disc, op, discBase: ell ? 0.5 : 0.62 };
+}
+const fullStars = g => Math.min(16000, 9000 + g.suns.length * 150);
+// seen from the multiverse each galaxy needs far fewer stars; each one shines a little brighter to make up for it
+const previewStars = g => Math.min(fullStars(g), Math.max(4000, Math.floor(300000 / Math.max(1, galaxies.length))));
+
+// Nebulas: glowing clouds of gas between the galaxies, drawn as sharp filaments and rings (never fog)
+const NEB_COLORS = {
+  emission:   [[0.95, 0.22, 0.36], [0.25, 0.8, 0.78], [1.0, 0.72, 0.62]],
+  reflection: [[0.28, 0.45, 1.0], [0.55, 0.72, 1.0], [0.85, 0.9, 1.0]],
+  planetary:  [[0.25, 0.92, 0.85], [1.0, 0.32, 0.4], [1.0, 1.0, 1.0]],
+  remnant:    [[0.95, 0.32, 0.5], [0.32, 0.72, 1.0], [1.0, 0.86, 0.7]],
+};
+const NEB_KINDS = ['emission', 'emission', 'planetary', 'remnant', 'reflection', 'emission'];
+const NEB_NAMES = { emission: 'Emission nebula', reflection: 'Reflection nebula', planetary: 'Planetary nebula', remnant: 'Supernova remnant' };
+// Nebulas show where your disk space goes: the galaxies holding the most data in a universe glow with one beside them,
+// bigger for a bigger share. Hover one to see how much; click to go to that folder.
+function placeNebulae(U, gs) {
+  const total = Math.max(1, U.bytes), out = [], v = new V3(), R = mulberry(U.h ^ 0x2545f491);
+  const heavy = gs.filter(g => g.bytes > 0 && g.bytes / total >= 0.06).sort((a, b) => b.bytes - a.bytes).slice(0, 4);
+  heavy.forEach((g, i) => {
+    const share = g.bytes / total, kind = ['emission', 'reflection', 'remnant', 'emission'][i];
+    const size = g.gR * Math.min(1.1, 0.4 + share * 1.4);
+    // beside its galaxy, on the side facing away from the others
+    let best = null, bestScore = -Infinity;
+    for (let t = 0; t < 24; t++) {
+      v.set(R() * 2 - 1, (R() * 2 - 1) * 0.4, R() * 2 - 1).normalize();
+      const x = g.x + v.x * (g.gR * 1.1 + size), y = g.y + v.y * (g.gR * 1.1 + size), z = g.z + v.z * (g.gR * 1.1 + size);
+      let clear = Infinity;
+      for (const o of gs) if (o !== g) clear = Math.min(clear, Math.hypot(o.x - x, o.y - y, o.z - z) - o.gR - size);
+      for (const o of out) clear = Math.min(clear, Math.hypot(o.x - x, o.y - y, o.z - z) - o.size - size);
+      if (clear > bestScore) { bestScore = clear; best = [x, y, z]; }
+    }
+    const c = NEB_COLORS[kind].map(x => new THREE.Color(...x)), swap = R() < 0.35;
+    out.push({ x: best[0], y: best[1], z: best[2], size, kind, seed: R() * 50, c1: swap ? c[1] : c[0], c2: swap ? c[0] : c[1], c3: c[2], for: g, share });
+  });
+  return out;
+}
+const quadGeo = new THREE.PlaneGeometry(2, 2); quadGeo.userData.shared = true;
+const NEB_KIND_NUM = { emission: 0, reflection: 0, planetary: 1, remnant: 2 };
+function addNebula(parent, nb) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uSize: { value: nb.size }, uKind: { value: NEB_KIND_NUM[nb.kind] }, uSeed: { value: nb.seed }, uOp: { value: 1 }, uTime: { value: 0 }, uC1: { value: nb.c1 }, uC2: { value: nb.c2 }, uC3: { value: nb.c3 } },
+    vertexShader: LD_VP + `uniform float uSize; varying vec2 vUv; varying float vNear;
+      void main(){ vUv = position.xy; float s = uSize * length(modelMatrix[0].xyz);
+        vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); vNear = smoothstep(0.5, 1.8, -mv.z / s);   // fades as you fly into it
+        mv.xy += position.xy * s; gl_Position = projectionMatrix * mv;` + LD_V + `}`,
+    fragmentShader: LD_FP + NOISE + `uniform float uKind; uniform float uSeed; uniform float uOp; uniform float uTime; uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3; varying vec2 vUv; varying float vNear;
+      void main(){ ` + LD_F + `
+        float r = length(vUv); if (r > 1.0 || vNear * uOp < 0.003) discard;
+        vec3 q = vec3(vUv * 1.7, uSeed), col;
+        if (uKind < 0.5) {          // emission / reflection: lit filaments with dark dust
+          float shape = smoothstep(0.95, 0.3, r + fbm3(q * 1.3) * 0.38);
+          float fil = ridged(q * 2.1 + vec3(0.0, 0.0, uTime * 0.003));
+          float d = fbm3(q * 1.7 + 7.0) * 0.5 + 0.5;
+          col = (mix(uC1, uC2, smoothstep(0.35, 0.75, d)) * pow(fil, 2.6) * 0.9 + uC3 * pow(fil, 8.0) * 0.8) * shape;
+          col *= smoothstep(-0.25, 0.35, fbm3(q * 3.1 + 3.0) + 0.1);
+        } else if (uKind < 1.5) {   // planetary: a glowing ring blown off a dying star
+          float wob = fbm3(q * 3.0) * 0.08, fil = 0.55 + 0.6 * ridged(q * 4.0);
+          col = mix(uC1, uC2, smoothstep(0.35, 0.7, r)) * exp(-pow((r - 0.5 - wob) / 0.11, 2.0)) * fil
+              + uC1 * exp(-r * r * 10.0) * 0.22 + uC2 * exp(-pow((r - 0.76) / 0.1, 2.0)) * 0.12 * fil + uC3 * exp(-r * r * 400.0) * 1.5;
+        } else {                    // supernova remnant: a torn shell of fine threads
+          float shell = exp(-pow((r - 0.7 - fbm3(q * 2.0) * 0.12) / 0.09, 2.0)), fil = pow(ridged(q * 3.4), 3.0);
+          col = mix(uC1, uC2, smoothstep(-0.3, 0.3, snoise(q * 1.5))) * shell * fil * 1.5 + uC3 * shell * pow(fil, 3.0) * 0.5;
+        }
+        gl_FragColor = vec4(col * smoothstep(1.0, 0.85, r) * uOp * vNear * 0.85, 1.0);
+      }`
+  });
+  const m = new THREE.Mesh(quadGeo, mat); m.position.set(nb.x, nb.y, nb.z); m.frustumCulled = false; parent.add(m);
+  // a scattering of young stars inside it
+  const R = mulberry(Math.floor(nb.seed * 1000)), v = new V3();
+  const stars = new THREE.Points(pointsGeo(nb.kind === 'planetary' ? 40 : 160, (i, pp, col, sz) => {
+    v.randomDirection().multiplyScalar(Math.pow(R(), 0.6) * 0.75); pp[i * 3] = v.x; pp[i * 3 + 1] = v.y * 0.6; pp[i * 3 + 2] = v.z;
+    const c = R() < 0.6 ? [0.7, 0.8, 1.0] : [1.0, 0.95, 0.9], br = 0.5 + R() * 0.8; col[i * 3] = c[0] * br; col[i * 3 + 1] = c[1] * br; col[i * 3 + 2] = c[2] * br; sz[i] = 0.4 + R() * 1.2;
+  }), cloudMat);
+  stars.position.copy(m.position); stars.scale.setScalar(nb.size); stars.frustumCulled = false; parent.add(stars);
+  stars.onBeforeRender = (r, s, c, geo, mt) => { mt.uniforms.uOpacity.value = cloudOp; mt.uniformsNeedUpdate = true; };
+  return m;
+}
+
+function buildGalaxies(U) {
+  disposeGroup(uniGroup);
+  if (!U) return;
+  addHaze(uniGroup, U);
+  for (const g of U.gals) g.obj = addGalaxy(uniGroup, g, fullStars(g), 160, true, 1);
+  for (const nb of U.nebulae) addNebula(uniGroup, nb);
+}
+function spinGalaxies() {
+  if (view.mode !== 'uni') return;
+  for (const g of view.U.gals) if (g.obj) g.obj.spin.quaternion.copy(g.q).multiply(_q.setFromAxisAngle(_Y, galAngle(g)));
+}
+
+// coloured light filling a universe, so each one glows its own colour from far away (it fades as you fly inside)
+function universeHaze(U, n) {
+  const R = mulberry(U.h ^ 31), c = new THREE.Color(), v = new V3();
+  return pointsGeo(n, (i, pp, col, sz) => {
+    v.randomDirection().multiplyScalar(Math.pow(R(), 0.7) * 0.8);
+    pp[i * 3] = v.x; pp[i * 3 + 1] = v.y * U.flat * 1.3; pp[i * 3 + 2] = v.z;
+    c.copy(U.tintA).lerp(U.tintB, R()).multiplyScalar(0.011);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    sz[i] = 0.28 + R() * 0.3;
+  });
+}
+let hazeOp = 1;
+function addHaze(parent, U) {
+  const haze = new THREE.Points(universeHaze(U, 320), gasMat); haze.scale.setScalar(U.uR); haze.frustumCulled = false; parent.add(haze);
+  haze.onBeforeRender = (r, s, c, geo, mat) => { mat.uniforms.uOpacity.value = hazeOp; mat.uniformsNeedUpdate = true; };
+}
+
+let homeGlow = null;
+const bang = { t: 0, start: 0, dur: 2800, running: false, tb: -1, implode: 0 };   // t: 0 = everything still inside Sripapa, 1 = spread out
+const IMPLODE = 0.5;   // seconds everything rushes inwards before it bursts
+const bangE = () => { const k = THREE.MathUtils.clamp(bang.t, 0, 1); return (1 - Math.pow(2, -8 * k)) / (1 - Math.pow(2, -8)); };
+function buildUniverses() {
+  disposeGroup(multiGroup);
+  for (const U of universes) {
+    const grp = new THREE.Group();   // holds a scaled-down copy of the universe's real galaxies
+    addHaze(grp, U);
+    const gals = U.gals.map(g => ({ g, obj: addGalaxy(grp, g, previewStars(g), 50, false, 1) }));
+    for (const { obj } of gals) { obj.core.material.opacity = 0.1; obj.disc.material.opacity = obj.discBase; }
+    for (const nb of U.nebulae) addNebula(grp, nb);
+    const far = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: U.tintA.clone().lerp(new THREE.Color(1, 1, 1), 0.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false, opacity: 0.8 }));
+    far.scale.setScalar(0.014); grp.add(far);   // its bright core
+    U.cloud = { grp, gals };
+    multiGroup.add(grp);
+  }
+  homeGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: home.color.clone().multiplyScalar(1.3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }));
+  homeGlow.scale.setScalar(0.03); multiGroup.add(homeGlow);
+  placeUniverses();
+}
+// where a universe is right now (they fly out of Sripapa during the Big Bang), and how much it's shrunk
+function uPos(U, out) { const e = bangE(); return out.set(U.bx * e, U.by * e, U.bz * e); }
+const uScale = U => U.s * Math.max(bangE(), 1e-4);
+function placeUniverses() {
+  const e = bangE();
+  for (const U of universes) if (U.cloud) {
+    const grp = U.cloud.grp;
+    uPos(U, grp.position);
+    grp.scale.setScalar(uScale(U));
+    grp.visible = e > 0.001;
+    for (const { g, obj } of U.cloud.gals) obj.spin.quaternion.copy(g.q).multiply(_q.setFromAxisAngle(_Y, galAngle(g)));
+  }
+}
+function startBang() {
+  if (bang.running || bang.t >= 1) return;
+  bang.running = true; bang.start = performance.now(); bang.tb = -IMPLODE; bang.implode = 0;
+  flyOverview(3.6);
+}
+function tickBang(now) {
+  if (!bang.running) return;
+  const el = bang.hold != null ? bang.hold / 1000 : (now - bang.start) / 1000;   // hold: lets tests freeze a moment
+  bang.implode = Math.min(1, el / IMPLODE);
+  bang.tb = el - IMPLODE;
+  bang.t = THREE.MathUtils.clamp(bang.tb * 1000 / bang.dur, 0, 1);
+  if (bang.tb > 3.2) { bang.running = false; bang.t = 1; }
+}
+
+// The Big Bang: everything swirls into Sripapa, collapses, then bursts out in a flash with a shockwave of hot matter
+const bangFX = (() => {
+  const N = 26000, P = new Float32Array(N * 3), A = new Float32Array(N * 4), R = mulberry(9001), v = new V3();
+  for (let i = 0; i < N; i++) {
+    v.set(gauss(R), gauss(R) * (0.45 + R() * 0.4), gauss(R)).normalize();
+    P.set([v.x, v.y, v.z], i * 3);
+    A.set([Math.pow(R(), 0.7), R(), 0.3 + Math.pow(R(), 1.8) * 1.2, R()], i * 4);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('aAux', new THREE.BufferAttribute(A, 4));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTb: { value: -1 }, uSpin: { value: 0 }, uSwirl: { value: 1 }, uGlow: { value: 0.5 }, uR: { value: 1000 }, uH: { value: 10 }, uDPR: { value: 1 } },
+    vertexShader: LD_VP + `attribute vec4 aAux; uniform float uTb; uniform float uSpin; uniform float uSwirl; uniform float uGlow; uniform float uR; uniform float uH; uniform float uDPR; varying vec3 vC; varying float vA;
+      void main(){
+        vec3 d = position; float sp = aAux.x, sd = aAux.y, orb = aAux.z, hue = aAux.w;
+        float ang = sd * 6.2831853 + uSpin * (0.35 + 0.65 / orb);
+        vec3 sw = vec3(cos(ang), d.y * 0.1, sin(ang)) * orb * uH * 3.0 * uSwirl;
+        float tb = max(uTb, 0.0);
+        float e = 1.0 - exp(-tb * (0.9 + 2.4 * sp));
+        vec3 p = sw + d * uR * (0.1 + 1.5 * sp) * e;
+        vec3 cool = hue < 0.3 ? vec3(1.0, 0.5, 0.22) : hue < 0.55 ? vec3(0.5, 0.62, 1.0) : hue < 0.8 ? vec3(0.95, 0.4, 0.85) : vec3(0.35, 0.95, 0.85);
+        float heat = uTb < 0.0 ? 0.35 : exp(-tb * 2.2);
+        vC = mix(cool, vec3(1.0, 0.96, 0.88), heat);
+        vA = uTb < 0.0 ? uGlow : exp(-tb * 0.8) * (1.0 - smoothstep(2.3, 3.1, tb));
+        gl_PointSize = (uTb < 0.0 ? 1.5 : 1.3 + 2.4 * heat) * uDPR;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);` + LD_V + `}`,
+    fragmentShader: LD_FP + `varying vec3 vC; varying float vA; void main(){ ` + LD_F + ` float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard;
+      gl_FragColor = vec4(vC * vA * smoothstep(0.5, 0.0, d) * 1.5, 1.0); }`
+  });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.visible = false; scene.add(pts);
+  const shellMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uOp: { value: 0 }, uCol: { value: new THREE.Color(1.0, 0.8, 0.6) } },
+    vertexShader: LD_VP + `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv;` + LD_V + `}`,
+    fragmentShader: LD_FP + `uniform float uOp; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; void main(){ ` + LD_F + ` float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+      gl_FragColor = vec4(uCol * pow(f, 4.0) * uOp, 1.0); }`
+  });
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), shellMat); shell.frustumCulled = false; shell.visible = false; scene.add(shell);
+  const flash = document.getElementById('flash');
+  let spin = 0, flashOn = false;
+  function update(dt) {   // returns extra glow for the bloom
+    const show = !!home && view.mode === 'multi' && (bang.t < 1 || bang.running);
+    pts.visible = show; shell.visible = show && bang.running && bang.tb > 0;
+    if (!show) { if (flashOn) { flash.style.opacity = 0; flashOn = false; } if (homeGlow) homeGlow.scale.setScalar(0.03); return 0; }
+    const tb = bang.running ? bang.tb : -1, imp = bang.running ? bang.implode : 0;
+    spin += dt * (0.25 + 14 * imp * imp * imp);
+    const u = mat.uniforms;
+    u.uTb.value = tb; u.uSpin.value = spin; u.uSwirl.value = 1 - imp * imp; u.uGlow.value = 0.45 + imp * 0.9;
+    u.uR.value = multiR; u.uH.value = home.radius; u.uDPR.value = renderer.getPixelRatio();
+    if (homeGlow) homeGlow.scale.setScalar(tb < 0 ? 0.03 * (1 + 2.2 * imp * imp) : 0.03 * (1 + 3 * Math.exp(-tb * 4)));
+    if (tb > 0) {
+      shell.scale.setScalar(multiR * 1.8 * (1 - Math.exp(-tb * 1.3)) + 1);
+      shellMat.uniforms.uOp.value = 0.9 * Math.exp(-tb * 1.4);
+      shellMat.uniforms.uCol.value.setRGB(1.0, 0.62 + 0.3 * Math.exp(-tb * 2), 0.4 + 0.5 * Math.exp(-tb * 2));
+    }
+    const fo = tb > 0 ? Math.exp(-tb * 3.0) * Math.min(1, tb / 0.04) : Math.pow(imp, 4) * 0.3;
+    if (fo > 0.002) {
+      const s = screenOf(home, home.radius, null);
+      if (s) { flash.style.setProperty('--fx', s.x.toFixed(0) + 'px'); flash.style.setProperty('--fy', s.y.toFixed(0) + 'px'); }
+      flash.style.opacity = fo.toFixed(3); flashOn = true;
+    } else if (flashOn) { flash.style.opacity = 0; flashOn = false; }
+    return tb > 0 ? 2.4 * Math.exp(-tb * 3) : imp * imp * 0.6;
+  }
+  return { update, pts, shell };
+})();
+
+/* ================================================================
+   The galaxy you're nearest: its black hole comes to life
+   ================================================================ */
+let active = null;
+function activate(g) {
+  if (active === g) return;
+  active = g;
+  if (!g) { blackHole.group.visible = false; return; }
+  blackHole.group.visible = true;
+  blackHole.group.position.set(g.x, g.y, g.z);
+  blackHole.group.quaternion.copy(g.q);
+}
+
+/* ================================================================
+   Detailed stars, reused for whichever ones you're close to
+   ================================================================ */
+const SUN_POOL = 10, sunPool = [];
+for (let i = 0; i < SUN_POOL; i++) {
+  const g = new THREE.Group();
+  const mat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color() }, uSeed: { value: 0 } }, vertexShader: sunVS, fragmentShader: sunFS });
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), mat));
+  const spr = (map, sx, sy) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); m.scale.set(sx, sy, 1); g.add(m); return m; };
+  g.userData = { mat, cor: spr(TEX.corona, 4.8, 4.8), halo: spr(TEX.glow, 26, 26), streak: spr(TEX.streak, 10, 0.5), body: null };
+  g.userData.streak.visible = false;
+  g.visible = false; scene.add(g); sunPool.push(g);
+}
+function assignSuns() {
+  const cam = camera.position;
+  const cands = view.mode === 'multi' ? [home] : []; if (view.mode === 'uni' && active) for (const s of active.suns) cands.push(s);
+  const near = cands.filter(Boolean).map(s => ({ s, d: Math.sqrt(dist2(s, cam)) })).filter(o => o.d < o.s.radius * 900 + o.s.extent * 4).sort((a, b) => a.d - b.d).slice(0, SUN_POOL);
+  const want = new Set(near.map(o => o.s)), free = [];
+  for (const g of sunPool) { if (!want.has(g.userData.body)) { g.userData.body = null; g.visible = false; free.push(g); } else want.delete(g.userData.body); }
+  for (const s of want) {
+    const g = free.pop(); if (!g) break;
+    const u = g.userData; u.body = s; g.visible = true;
+    g.position.set(s.x, s.y, s.z); g.scale.setScalar(s.radius);
+    u.mat.uniforms.uColor.value.copy(s.color); u.mat.uniforms.uSeed.value = s.seed;
+    u.cor.material.color.copy(s.color).multiplyScalar(0.5);
+    u.halo.material.color.copy(s.color).multiplyScalar(0.05);
+    u.streak.material.color.copy(s.color).multiplyScalar(0.22);
+  }
+}
+
+function updateSunPool() {   // stars move with their galaxy, so keep the detailed ones in step
+  for (const g of sunPool) { const b = g.userData.body; if (g.visible && b) { pos(b); g.position.set(b.x, b.y, b.z); } }
+}
+
+/* ================================================================
+   Worlds: the closest few thousand are drawn, the nearest few hundred in full detail
+   ================================================================ */
+const HI = 300, LO = 4000, RINGS = 700;
+function worldMesh(cap, wSeg, hSeg) {
+  const g = new THREE.SphereGeometry(1, wSeg, hSeg);
+  g.setAttribute('aParams', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4));
+  g.setAttribute('aSun', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4));
+  g.setAttribute('aSunCol', new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3));
+  const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: planetVS, fragmentShader: planetFS }), cap);
+  m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m);
+  m.list = []; return m;
+}
+const hiMesh = worldMesh(HI, 64, 40), loMesh = worldMesh(LO, 16, 10);
+const atmoMesh = (() => {
+  const g = new THREE.SphereGeometry(1, 64, 40);
+  g.setAttribute('aAtmo', new THREE.InstancedBufferAttribute(new Float32Array(HI * 4), 4));
+  g.setAttribute('aSun', new THREE.InstancedBufferAttribute(new Float32Array(HI * 4), 4));
+  const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: atmoVS, fragmentShader: atmoFS, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), HI);
+  m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m;
+})();
+const ringMesh = (() => {
+  const g = new THREE.RingGeometry(1.45, 2.55, 160, 1);
+  g.setAttribute('aRing', new THREE.InstancedBufferAttribute(new Float32Array(RINGS * 4), 4));
+  g.setAttribute('aSun', new THREE.InstancedBufferAttribute(new Float32Array(RINGS * 4), 4));
+  const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: ringVS, fragmentShader: ringFS, side: THREE.DoubleSide, transparent: true, depthWrite: false }), RINGS);
+  m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); m.list = []; return m;
+})();
+const ATMO = { 0: [0.3, 0.55, 1.0, 0.9], 4: [0.35, 0.9, 0.6, 0.8], 1: [0.95, 0.55, 0.35, 0.35], 2: [0.65, 0.82, 1.0, 0.5], 3: [1.0, 0.4, 0.15, 0.45], 5: [0.7, 0.45, 1.0, 0.6], 6: [0.9, 0.55, 0.85, 0.6], 7: [0.95, 0.8, 0.5, 0.55], 9: [0.6, 0.75, 1.0, 0.55], 8: [0, 0, 0, 0] };
+const typeOf = b => b.kind === 'giant' ? 9 : b.ptype;
+// where a world's light comes from. Loose files in a universe have no star: they're lit faintly by distant galaxies.
+const FAR_LIGHT = new THREE.Color(0.72, 0.8, 1.0);
+const _lp = { x: 0, y: 0, z: 0 };
+function lightOf(b) {
+  const L = pos(b.light);
+  if (L.kind === 'universe') { _lp.x = L.x + 6000; _lp.y = L.y + 4000; _lp.z = L.z + 3000; return { p: _lp, col: FAR_LIGHT, k: 1.15 }; }
+  _lp.x = L.x; _lp.y = L.y; _lp.z = L.z;
+  return { p: _lp, col: L.kind === 'galaxy' ? CORE_LIGHT : L.color, k: L.kind === 'galaxy' ? 1.3 : 1.4 };
+}
+function writeWorld(m, slot, b) {
+  const a = m.geometry.attributes, ty = typeOf(b), { p: L, col, k } = lightOf(b);
+  a.aParams.array.set([ty, b.seed, b === hovered ? 1 : 0, b.belt ? 0.12 : (ty === 8 ? 0.04 : 0)], slot * 4);
+  a.aSun.array.set([L.x, L.y, L.z, k], slot * 4);
+  a.aSunCol.array.set([col.r, col.g, col.b], slot * 3);
+}
+let worldSet = new Set();
+function assignWorlds() {
+  const cam = camera.position;
+  const systems = view.mode === 'multi' ? [home] : [view.U];
+  if (view.mode === 'uni' && active) { systems.push(active); for (const s of active.suns) systems.push(s); }
+  const sd = systems.map(s => ({ s, d: Math.max(1, Math.sqrt(dist2(s, cam)) - s.extent) })).sort((a, b) => a.d - b.d);
+  const list = [], CAP = LO + HI;
+  for (const { s, d } of sd) {
+    if (s.extent / d < 0.004) continue;   // too far away to see anything
+    for (const w of s.worlds) { list.push(w); if (list.length >= CAP) break; }
+    if (list.length >= CAP) break;
+  }
+  for (const w of list) { pos(w); const dx = w.x - cam.x, dy = w.y - cam.y, dz = w.z - cam.z; w._ap = w.radius / Math.sqrt(dx * dx + dy * dy + dz * dz + 1e-6); }
+  list.sort((a, b) => b._ap - a._ap);
+  // anything smaller than about a pixel becomes a clean dot instead of a shimmering speck
+  const pxPer = innerHeight * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  let cut = list.findIndex(w => w._ap * pxPer < 0.9); if (cut < 0) cut = list.length;
+  const meshes = list.slice(0, Math.min(cut, CAP)), small = list.slice(Math.min(cut, CAP));
+  if (focus && (focus.kind === 'planet' || focus.kind === 'giant') && !meshes.includes(focus)) meshes.unshift(focus);
+  for (const w of worldSet) { w.idx = -1; w.mesh = null; }
+  hiMesh.list = meshes.slice(0, HI); loMesh.list = meshes.slice(HI, CAP);
+  worldSet = new Set(meshes);
+  dots.list = small.slice(0, DOTS);
+  const dc = dots.geometry.attributes.color;
+  dots.list.forEach((b, i) => { const c = DOT_COL[typeOf(b)]; dc.array[i * 3] = c.r; dc.array[i * 3 + 1] = c.g; dc.array[i * 3 + 2] = c.b; });
+  dc.needsUpdate = true; dots.geometry.setDrawRange(0, dots.list.length);
+  for (const m of [hiMesh, loMesh]) {
+    m.list.forEach((b, i) => { b.idx = i; b.mesh = m; writeWorld(m, i, b); });
+    m.count = m.list.length;
+    for (const k of ['aParams', 'aSun', 'aSunCol']) m.geometry.attributes[k].needsUpdate = true;
+  }
+  const aa = atmoMesh.geometry.attributes;
+  hiMesh.list.forEach((b, i) => { aa.aAtmo.array.set(b.belt ? [0, 0, 0, 0] : ATMO[typeOf(b)], i * 4); const L = lightOf(b).p; aa.aSun.array.set([L.x, L.y, L.z, 1], i * 4); });
+  atmoMesh.count = hiMesh.list.length; aa.aAtmo.needsUpdate = true; aa.aSun.needsUpdate = true;
+  ringMesh.list = meshes.filter(b => b.kind === 'giant' && (b.seed > 0.35 || b.kids.length > 8)).slice(0, RINGS);
+  const ra = ringMesh.geometry.attributes;
+  ringMesh.list.forEach((b, i) => { ra.aRing.array.set([b.seed, 0.55 + (b.h % 1000) / 2500, 0, 0], i * 4); const L = lightOf(b).p; ra.aSun.array.set([L.x, L.y, L.z, 1], i * 4); });
+  ringMesh.count = ringMesh.list.length; ra.aRing.needsUpdate = true; ra.aSun.needsUpdate = true;
+}
+const DOTS = 8000;
+const DOT_COL = {};
+Object.values(KINDS).forEach(k => DOT_COL[k.type] = new THREE.Color(k.dot).multiplyScalar(0.7));
+DOT_COL[9] = new THREE.Color('#c9a57a').multiplyScalar(0.7);
+const dots = (() => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DOTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(DOTS * 3), 3));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uDPR: { value: 1 } },
+    vertexShader: LD_VP + `attribute vec3 color; uniform float uDPR; varying vec3 vC; void main(){ vC = color; gl_PointSize = 1.8 * uDPR; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);` + LD_V + `}`,
+    fragmentShader: LD_FP + `varying vec3 vC; void main(){ ` + LD_F + ` float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vC * smoothstep(0.5, 0.15, d), 1.0); }` });
+  const p = new THREE.Points(g, m); p.frustumCulled = false; p.list = []; g.setDrawRange(0, 0); scene.add(p); return p;
+})();
+const _m = new THREE.Matrix4(), _qq = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new V3(), _Y = new V3(0, 1, 0), _pp = new V3();
+const _org = new V3();
+function updateWorldMatrices() {
+  _org.copy(camera.position);
+  for (const m of [hiMesh, loMesh, atmoMesh, ringMesh]) m.position.copy(_org);
+  for (const m of [hiMesh, loMesh]) {
+    const hi = m === hiMesh;
+    for (let i = 0; i < m.list.length; i++) {
+      const b = m.list[i]; pos(b); _pp.set(b.x - _org.x, b.y - _org.y, b.z - _org.z);
+      _qq.setFromAxisAngle(_Y, b.spinPhase + b.spin * T); _q2.set(b.tx, b.ty, b.tz, b.tw); _qq.premultiply(_q2);
+      _m.compose(_pp, _qq, _s.setScalar(b.radius)); m.setMatrixAt(i, _m);
+      if (hi) { const ty = typeOf(b); _m.compose(_pp, _qq, _s.setScalar(b.radius * (ty === 6 || ty === 7 || ty === 9 ? 1.07 : 1.045))); atmoMesh.setMatrixAt(i, _m); }
+    }
+    m.instanceMatrix.needsUpdate = true;
+  }
+  atmoMesh.instanceMatrix.needsUpdate = true;
+  for (let i = 0; i < ringMesh.list.length; i++) {
+    const b = ringMesh.list[i]; pos(b); _pp.set(b.x - _org.x, b.y - _org.y, b.z - _org.z);
+    _q2.set(b.tx, b.ty, b.tz, b.tw).multiply(RING_FLAT);
+    _m.compose(_pp, _q2, _s.setScalar(b.radius)); ringMesh.setMatrixAt(i, _m);
+  }
+  ringMesh.instanceMatrix.needsUpdate = true;
+  const dp = dots.geometry.attributes.position;
+  for (let i = 0; i < dots.list.length; i++) { const b = pos(dots.list[i]); dp.array[i * 3] = b.x; dp.array[i * 3 + 1] = b.y; dp.array[i * 3 + 2] = b.z; }
+  dp.needsUpdate = true;
+}
+
+/* ================================================================
+   Moving around: fly, follow, step into universes, step back out
+   ================================================================ */
+const view = { mode: 'multi', U: null };
+let fly = null, follow = null, focus = null, focusMode = null;
+const followLast = new V3(), followRel = new V3(), _rel = new V3(), _rq = new THREE.Quaternion(); let followRelOf = null;
+const ease = k => k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const navMode = b => b.kind === 'universe' ? 'overview' : b.kind === 'galaxy' ? 'galaxy' : null;
+
+function defaultMode(b) { return b.kind === 'galaxy' ? 'galaxy' : b.kind === 'universe' ? (view.mode === 'uni' && view.U === b ? 'overview' : 'bubble') : null; }
+function targetPos(b, mode) {
+  if (b.kind === 'universe') return mode === 'bubble' || mode === 'enter' ? uPos(b, new V3()) : new V3(0, 0, 0);
+  return vecOf(b);
+}
+const OVERVIEW_DIR = new V3(0.5, 0.45, 0.75).normalize();
+function systemView(b, out, n) {   // frame a star (or core) with its named planets in view
+  return { dist: Math.max((b.viewR || b.extent) * 2.4, b.radius * 7), dir: out.multiplyScalar(0.6).addScaledVector(n, 0.75).normalize() };
+}
+function viewFor(b, mode) {
+  if (b.kind === 'universe') {
+    if (mode === 'bubble') {
+      const c = uPos(b, new V3());
+      const dir = c.lengthSq() > 1 ? c.normalize().multiplyScalar(0.8).add(new V3(0, 0.45, 0)).normalize() : new V3(0, 0.4, 1).normalize();
+      return { dist: b.bR * 3.8, dir };
+    }
+    if (mode === 'overview') return { dist: b.uR * 2.3, dir: OVERVIEW_DIR.clone() };   // the whole universe in view
+    if (mode === 'enter') return { dist: uScale(b) * b.uR * 2.3, dir: OVERVIEW_DIR.clone() };   // the same view, from outside
+    return systemView(b, new V3(1, 0, 0.4).normalize(), _Y);
+  }
+  if (b.kind === 'galaxy') {
+    if (mode === 'core') {
+      const inPlane = new V3(1, 0, 0.3).applyQuaternion(b.q).normalize();
+      return { dist: BH_R * 11, dir: inPlane.multiplyScalar(0.95).addScaledVector(b.normal, 0.22).normalize() };
+    }
+    const side = new V3(1, 0, 0).applyQuaternion(b.q);
+    return { dist: b.gR * 2.2, dir: b.normal.clone().multiplyScalar(0.85).addScaledVector(side, 0.5).normalize() };
+  }
+  if (b.kind === 'sun') return systemView(b, vecOf(b).sub(new V3(b.galaxy.x, b.galaxy.y, b.galaxy.z)).normalize(), b.galaxy.normal);
+  if (b.kind === 'home') return systemView(b, new V3(1, 0, 0.3).normalize(), _Y);
+  const bp = vecOf(b), lit = vecOf(b.light).sub(bp).normalize();
+  const side = new V3().crossVectors(lit, _Y); if (side.lengthSq() < 1e-4) side.set(1, 0, 0); side.normalize();
+  const dir = lit.multiplyScalar(0.45).add(side.multiplyScalar(0.85)).add(new V3(0, 0.22, 0));
+  if (b.parent && (b.parent.kind === 'planet' || b.parent.kind === 'giant')) {   // moons: stay on the sunny side, but never with the parent world in between
+    const toPar = vecOf(b.parent).sub(bp).normalize(), k = dir.clone().normalize().dot(toPar);
+    if (k > -0.35) dir.normalize().addScaledVector(toPar, -(k + 0.6));
+  }
+  dir.normalize();
+  return { dist: b.kind === 'giant' ? Math.max(b.radius * 5.5, (b.viewR || b.extent) * 1.6) : b.radius * 4.6, dir };
+}
+function flyTo(b, dur, mode, onDone) {
+  if (mode == null) mode = defaultMode(b);
+  const v = viewFor(b, mode), d = camera.position.distanceTo(targetPos(b, mode));
+  if (dur == null) dur = THREE.MathUtils.clamp(0.9 + Math.log10(d + 10) * 0.45, 1.1, 3.0);
+  fly = { b, mode, start: performance.now(), dur: dur * 1000, fromPos: camera.position.clone(), fromTarget: controls.target.clone(), v, onDone };
+  follow = null; focus = b; focusMode = mode; controls.enabled = false;
+  setWhere(b, mode);
+}
+function flyOverview(dur = 6) {
+  if (view.mode === 'uni') return flyTo(view.U, dur, 'overview');
+  const d = multiR * 1.8;
+  fly = { b: null, start: performance.now(), dur: dur * 1000, fromPos: camera.position.clone(), fromTarget: controls.target.clone(), endPos: new V3(d * 0.5, d * 0.42, d * 0.75), endTarget: new V3(0, 0, 0) };
+  follow = null; focus = null; focusMode = null; controls.enabled = false;
+  setWhere(null);
+}
+function updateCamera() {
+  if (!fly) {
+    if (follow) {
+      const p = targetPos(follow, focusMode), d = p.clone().sub(followLast); camera.position.add(d); controls.target.add(d); followLast.copy(p);
+      // ride around the orbit with it too, so the view keeps the same side lit and the parent world never swings in front
+      if (follow.orbitR && follow.parent && (follow.kind === 'planet' || follow.kind === 'giant')) {
+        const par = pos(follow.parent); _rel.set(follow.x - par.x, follow.y - par.y, follow.z - par.z).normalize();
+        if (followRelOf === follow) {
+          _rq.setFromUnitVectors(followRel, _rel);
+          camera.position.sub(controls.target).applyQuaternion(_rq).add(controls.target);
+        }
+        followRel.copy(_rel); followRelOf = follow;
+      }
+    }
+    return;
+  }
+  const k = Math.min(1, (performance.now() - fly.start) / fly.dur), e = ease(k);
+  let endT, endP;
+  if (!fly.b) { endT = fly.endTarget; endP = fly.endPos; }
+  else { endT = targetPos(fly.b, fly.mode); endP = endT.clone().addScaledVector(fly.v.dir, fly.v.dist); }
+  controls.target.lerpVectors(fly.fromTarget, endT, e);
+  const d0 = Math.max(fly.fromPos.distanceTo(fly.fromTarget), 1e-3), d1 = Math.max(endP.distanceTo(endT), 1e-3);
+  const dd = Math.exp(Math.log(d0) * (1 - e) + Math.log(d1) * e);
+  const dirA = fly.fromPos.clone().sub(fly.fromTarget).normalize(), dirB = endP.clone().sub(endT).normalize();
+  const dir = dirA.lerp(dirB, e); if (dir.lengthSq() < 1e-6) dir.copy(dirB); dir.normalize();
+  const travel = fly.fromTarget.distanceTo(endT);
+  const lift = Math.sin(Math.PI * e) * Math.min(travel * 0.35, Math.max(d0, d1) * 3 + travel * 0.1);
+  camera.position.copy(controls.target).addScaledVector(dir, dd + lift);
+  camera.lookAt(controls.target);
+  if (k >= 1) {
+    const done = fly.onDone, b = fly.b;
+    if (b) { follow = b; followLast.copy(endT); }
+    fly = null; controls.enabled = true;
+    controls.minDistance = focus ? (focus.kind === 'galaxy' ? BH_R * 1.6 : focus.kind === 'universe' && focusMode !== 'center' ? 10 : focus.radius * 1.3) : 1;
+    if (done) done();
+  }
+}
+
+const fading = () => false;   // no cuts: entering and leaving universes is one continuous zoom
+
+function setMode(mode, U) {
+  view.mode = mode; view.U = mode === 'uni' ? U : null;
+  activate(null);
+  for (const g of sunPool) { g.userData.body = null; g.visible = false; }
+  for (const w of worldSet) { w.idx = -1; w.mesh = null; }
+  worldSet = new Set(); hiMesh.list = []; loMesh.list = []; ringMesh.list = []; dots.list = []; dots.geometry.setDrawRange(0, 0);
+  hiMesh.count = loMesh.count = atmoMesh.count = ringMesh.count = 0;
+  buildGalaxies(view.U);
+  multiGroup.visible = mode === 'multi'; uniGroup.visible = mode === 'uni';
+  bgBubbles.visible = false;
+  hovered = null; lastSlow = 0;
+}
+// Inside and outside are the same galaxies at two scales, so we swap coordinates at the moment they line up.
+function toUniverse(U) {
+  const c = uPos(U, new V3()), k = 1 / uScale(U);
+  const cam = camera.position.clone().sub(c).multiplyScalar(k), tgt = controls.target.clone().sub(c).multiplyScalar(k);
+  setMode('uni', U);
+  camera.position.copy(cam); controls.target.copy(tgt); camera.lookAt(tgt);
+  focus = U; focusMode = 'overview'; follow = null; setWhere(U, 'overview');
+}
+function toMultiverse(U) {
+  const k = uScale(U);
+  setMode('multi');
+  const c = uPos(U, new V3());
+  const cam = camera.position.clone().multiplyScalar(k).add(c), tgt = controls.target.clone().multiplyScalar(k).add(c);
+  camera.position.copy(cam); controls.target.copy(tgt); camera.lookAt(tgt);
+  focus = U; focusMode = 'enter'; follow = null;
+}
+function enterUniverse(U, after) {
+  flyTo(U, null, 'enter', () => {
+    toUniverse(U);
+    if (after && after.b !== U) navigateTo(after.b, after.mode, true);
+  });
+}
+function exitUniverse(after) {
+  const U = view.U;
+  if (!U) return after && navigateTo(after.b, after.mode);
+  const out = () => {
+    toMultiverse(U);
+    if (after) navigateTo(after.b, after.mode, true); else flyTo(U, null, 'bubble');
+  };
+  if (focus === U && focusMode === 'overview' && !fly) out(); else flyTo(U, null, 'overview', out);
+}
+// go anywhere, crossing between universes if needed
+function navigateTo(b, mode, force) {
+  if (!b || (fading() && !force)) return;
+  if (bang.t < 1) { bang.t = 1; bang.running = false; }
+  const U = b.universe;
+  if (view.mode === 'multi') {
+    if (!U) return b === home && mode === 'root' ? flyOverview() : flyTo(b, null, mode);
+    if (b === U && mode === 'bubble') return flyTo(U, null, 'bubble');
+    return enterUniverse(U, b === U && (mode == null || mode === 'overview') ? null : { b, mode });
+  }
+  if (U && U === view.U) { if (b === U && mode === 'bubble') return exitUniverse(); return flyTo(b, null, mode || (b === U ? 'overview' : null)); }
+  return exitUniverse({ b, mode });
+}
+function goRoot() { input(); if (view.mode === 'uni') exitUniverse({ b: home, mode: 'root' }); else if (bang.t >= 1) flyOverview(4); }
+function zoomOut() {
+  if (fading()) return;
+  if (view.mode === 'multi') { if (focus && bang.t >= 1) flyOverview(); return; }
+  const U = view.U;
+  if (!focus || (focus === U && focusMode === 'overview')) return exitUniverse();
+  if (focus.kind === 'planet' || focus.kind === 'giant') {
+    if (focus.parent.kind === 'giant') return flyTo(focus.parent);
+    const s = focus.sys; return flyTo(s, null, s.kind === 'galaxy' ? 'core' : s.kind === 'universe' ? 'center' : null);
+  }
+  if (focus.kind === 'galaxy' && focusMode === 'core') return flyTo(focus, null, 'galaxy');
+  if (focus.kind === 'sun') return flyTo(focus.galaxy, null, 'galaxy');
+  return flyTo(U, null, 'overview');
+}
+
+/* ================================================================
+   Autopilot: leave it alone and it wanders your multiverse
+   ================================================================ */
+let lastInput = performance.now(), touring = false, tourNext = 0, pointerDown = false;
+function input() { lastInput = performance.now(); if (touring) { touring = false; controls.autoRotate = false; } document.body.classList.remove('idle'); }
+['pointerdown', 'wheel', 'keydown'].forEach(e => addEventListener(e, input, { passive: true }));
+addEventListener('pointerdown', () => { pointerDown = true; });
+addEventListener('pointerup', () => { pointerDown = false; });
+addEventListener('pointermove', e => { if (e.buttons) input(); }, { passive: true });
+const rnd = a => a[Math.floor(Math.random() * a.length)];
+function tour(now) {
+  if (view.mode === 'multi' && bang.t < 1) return;   // waits for you to press start
+  if (!touring && now - lastInput > 45000 && !fly && document.activeElement !== qEl) { touring = true; tourNext = now; document.body.classList.add('idle'); }
+  if (!touring || fly || now < tourNext || fading()) return;
+  const r = Math.random();
+  if (view.mode === 'multi') {
+    if (!universes.length) flyTo(home, 12);
+    else if (r < 0.35) flyTo(rnd(universes), 12, 'bubble');
+    else if (r < 0.85) navigateTo(rnd(universes), 'overview');
+    else { const ws = home.worlds.filter(w => !w.belt); ws.length ? flyTo(rnd(ws), 12) : flyTo(home, 12); }
+  } else {
+    const U = view.U, g = U.gals.length ? rnd(U.gals) : null;
+    if (r < 0.12 || (!g && r < 0.5)) navigateTo(home, 'root');
+    else if (!g) { const ws = U.worlds.filter(w => !w.belt); ws.length ? flyTo(rnd(ws), 12) : flyTo(U, 12, 'center'); }
+    else if (r < 0.35) flyTo(g, 12, 'galaxy');
+    else if (r < 0.47) flyTo(g, 12, 'core');
+    else if (r < 0.72 && g.suns.length) flyTo(g.suns[Math.floor(Math.pow(Math.random(), 2) * g.suns.length)], 12);
+    else { const sys = g.suns.length && Math.random() < 0.8 ? rnd(g.suns) : g; const ws = sys.worlds.filter(w => !w.belt); ws.length ? flyTo(rnd(ws), 12) : flyTo(g, 12, 'galaxy'); }
+  }
+  controls.autoRotate = true;
+  tourNext = now + 42000;
+}
+
+/* ================================================================
+   Picking things on screen
+   ================================================================ */
+const mouseXY = { x: -1, y: -1 };
+let hovered = null, hoverMode = null;
+const _pr = new V3();
+const _sa = new V3();
+function screenAt(v, rad) {
+  _sa.copy(v); const dist = camera.position.distanceTo(_sa);
+  _sa.project(camera);
+  if (_sa.z > 1 || _sa.z < -1) return null;
+  const px = rad / Math.max(dist, 1e-6) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * innerHeight * 0.5;
+  return { x: (_sa.x * 0.5 + 0.5) * innerWidth, y: (-_sa.y * 0.5 + 0.5) * innerHeight, r: px, dist };
+}
+function screenOf(b, rad, mode) {
+  if (b.kind === 'universe') { if (mode === 'bubble') uPos(b, _pr); else _pr.set(0, 0, 0); }
+  else { pos(b); _pr.set(b.x, b.y, b.z); }
+  const dist = camera.position.distanceTo(_pr);
+  _pr.project(camera);
+  if (_pr.z > 1 || _pr.z < -1) return null;
+  const px = rad / Math.max(dist, 1e-6) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * innerHeight * 0.5;
+  return { x: (_pr.x * 0.5 + 0.5) * innerWidth, y: (-_pr.y * 0.5 + 0.5) * innerHeight, r: px, dist };
+}
+// Inside a galaxy you're among its stars, so its neighbours step back (reach them by their name tags instead).
+const _ig = new V3();
+function insideGalaxy() { return view.mode === 'uni' && !!active && camera.position.distanceTo(_ig.set(active.x, active.y, active.z)) < active.gR * 2.75; }
+// What's under the pointer. Solid things (stars, planets, black holes) beat big soft regions (a galaxy's disk,
+// a universe), and a small thing right under the pointer beats a big one nearby, so you can always hit what you aim at.
+function pickAt(mx, my) {
+  let best = null, bestTier = 9, bestScore = Infinity;
+  const test = (b, rad, minPx, mode, area) => {
+    const s = screenOf(b, rad, mode); if (!s) return;
+    const dpx = Math.hypot(s.x - mx, s.y - my), reach = Math.max(s.r, minPx);
+    if (dpx > reach) return;
+    let tier, score;
+    if (area) { tier = 2; score = reach; }
+    else if (dpx <= s.r) { tier = 0; score = s.dist; }
+    else { tier = 1; score = dpx; }
+    if (tier < bestTier || (tier === bestTier && score < bestScore)) { bestTier = tier; bestScore = score; best = { b, mode }; }
+  };
+  if (view.mode === 'multi') {
+    if (bang.t > 0.5) for (const U of universes) test(U, U.bR * 0.85, 16, 'bubble', true);
+    test(home, home.radius * 1.2, bang.t < 1 ? 40 : 12, null, false);
+  } else {
+    const U = view.U, inside = insideGalaxy();
+    if (U.worlds.length && !inside) test(U, Math.max(U.viewR * 0.5, U.radius), 10, 'center', true);
+    if (!inside) for (const nb of U.nebulae) {
+      const s = screenAt(_v.set(nb.x, nb.y, nb.z), nb.size * 0.6); if (!s) continue;
+      const dpx = Math.hypot(s.x - mx, s.y - my);
+      if (dpx <= s.r && bestTier >= 2 && s.r < bestScore) { bestTier = 2; bestScore = s.r; best = { b: nb.for, mode: 'neb' }; }
+    }
+    for (const g of U.gals) {
+      if (g === active) test(g, BH_R * 1.5, 10, 'core', false);
+      if (!inside) test(g, g.gR * 0.4, 14, 'galaxy', true);
+    }
+    if (active) for (const s of active.suns) test(s, s.radius * 1.2, 12, null, false);
+  }
+  for (const m of [hiMesh, loMesh]) for (const b of m.list) test(b, b.radius * 1.1, 7, null, false);
+  pickPortals((p, s) => {   // portals are small targets, so they win when you're right on one
+    const dpx = Math.hypot(s.x - mx, s.y - my);
+    if (dpx <= Math.max(s.r, 13) && (bestTier > 0 || dpx <= s.r)) { bestTier = -1; best = { b: p.b, mode: 'wh' }; }
+  });
+  return best;
+}
+function setHover(b, mode) {
+  if (hovered === b) return;
+  const old = hovered; hovered = b; hoverMode = mode === undefined ? defaultMode(b || home) : mode;
+  for (const x of [old, b]) if (x && x.idx >= 0 && x.mesh) { const a = x.mesh.geometry.attributes.aParams; a.array[x.idx * 4 + 2] = x === hovered ? 1 : 0; a.needsUpdate = true; }
+  renderer.domElement.style.cursor = b ? 'pointer' : 'default';
+}
+
+const fmtBytes = x => { if (!x) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (x >= 1024 && i < 4) { x /= 1024; i++; } return `${x.toFixed(x < 10 && i ? 1 : 0)} ${u[i]}`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const FOLDER_COL = { home: '#ffd6a0', universe: '#d6b8ff', galaxy: '#a9b8ff', sun: '#ffcf8a', giant: '#c9a57a' };
+const KIND_NAME = { home: 'Everything', universe: 'Universe', galaxy: 'Galaxy', sun: 'Star system', giant: 'Ringed giant' };
+const colorOf = b => b.dir ? FOLDER_COL[b.kind] || '#c9a57a' : KINDS[kindOf(b)].dot;
+const countOf = b => { let f = 0, d = 0; for (const k of b.kids) k.dir ? d++ : f++; return { f, d }; };
+function describe(b, mode) {
+  if (mode === 'neb') { const nb = b.universe.nebulae.find(n => n.for === b); return { k: `${NEB_NAMES[nb.kind]} · where your space goes`, m: `${b.name} holds ${fmtBytes(b.bytes)} · ${Math.round(nb.share * 100)}% of ${b.universe.name}` }; }
+  if (mode === 'wh') return { k: 'Wormhole · your shortcut', m: `Jump straight to ${b.name}` };
+  if (b.kind === 'home') return { k: 'You · the whole multiverse', m: `${b.count.toLocaleString()} things across ${universes.length} universes` };
+  if (b.kind === 'universe') return mode === 'center'
+    ? { k: 'Loose files · drifting between galaxies', m: `${b.kids.filter(k => !k.dir).length.toLocaleString()} loose files orbiting it` }
+    : { k: 'Universe · folder', m: `${b.count.toLocaleString()} items · ${b.gals.length.toLocaleString()} galaxies · ${fmtBytes(b.bytes)}` };
+  if (b.kind === 'galaxy') return mode === 'core'
+    ? { k: 'Supermassive black hole · galaxy core', m: `${b.kids.filter(k => !k.dir).length.toLocaleString()} files orbiting it` }
+    : { k: `${MORPH_NAMES[b.morph.kind]} · mostly ${KINDS[b.mostly].what.toLowerCase()}s`, m: `${b.count.toLocaleString()} items · ${b.suns.length.toLocaleString()} star systems · ${fmtBytes(b.bytes)}` };
+  if (b.kind === 'sun') return { k: `${STAR_CLASSES[b.sclass].name} · folder`, m: `${b.count.toLocaleString()} items · ${fmtBytes(b.bytes)}` };
+  if (b.kind === 'giant') return { k: 'Ringed giant · folder', m: `${b.count.toLocaleString()} moons and more` };
+  const k = KINDS[kindOf(b)];
+  return { k: `${k.label} · ${k.what}`, m: fmtBytes(b.size) };
+}
+const card = document.getElementById('card'), reticle = document.getElementById('reticle');
+function showCard(hit) {
+  if (!hit) { card.classList.remove('on'); return; }
+  const b = hit.b, d = describe(b, hit.mode);
+  const hint = hit.mode === 'wh' ? 'Click to travel through it' : hit.mode === 'neb' ? 'Click to go to that folder' : b === home && bang.t < 1 ? 'Click to begin'
+    : b.kind === 'universe' && hit.mode === 'bubble' ? 'Click to step inside · right-click for more'
+    : 'Click to fly there · double-click to open · right-click for more';
+  card.innerHTML = `<div class="k">${esc(d.k)}</div><div class="n">${esc(b.name)}</div><div class="m">${esc(d.m)}</div><div class="m">${esc(relOf(b))}</div><div class="h">${hint}</div>`;
+  card.style.left = Math.min(innerWidth - 370, mouseXY.x + 18) + 'px'; card.style.top = Math.min(innerHeight - 150, mouseXY.y + 18) + 'px';
+  card.classList.add('on');
+}
+
+/* ================================================================
+   Mouse and trackpad
+   click = fly there · double-click = open · right-click (two-finger click) = menu
+   drag = look around · two-finger scroll = pan · pinch = zoom · pinch out past the edge = up a level
+   double-click empty space, H, or ⌂ = back to the start
+   ================================================================ */
+const el = renderer.domElement;
+let downAt = null, needPick = false, emptyClickT = null;
+function clickTarget(b, mode) {
+  if (mode === 'wh') return warpTo(b);
+  if (b === home && view.mode === 'multi' && bang.t < 1) return startBang();
+  if (b.kind === 'universe') { if (mode === 'bubble') navigateTo(b, 'overview'); else if (!(focus === b && focusMode === 'center')) flyTo(b, null, 'center'); return; }
+  if (b.kind === 'galaxy') { const m = mode === 'core' && focus === b ? 'core' : 'galaxy'; if (!(focus === b && focusMode === m)) flyTo(b, null, m); return; }
+  if (b !== focus) flyTo(b);
+}
+el.addEventListener('pointermove', e => { mouseXY.x = e.clientX; mouseXY.y = e.clientY; if (!e.buttons) needPick = true; });
+el.addEventListener('pointerleave', () => { setHover(null); showCard(null); mouseXY.x = -1; });
+el.addEventListener('pointerdown', e => {
+  hideMenu(); if (document.activeElement === qEl) qEl.blur();
+  downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
+  if (e.shiftKey || e.metaKey || e.button === 1) follow = null;   // panning: stop riding along
+});
+el.addEventListener('pointerup', e => {
+  if (!downAt || e.button !== 0) return;
+  const ok = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5 && performance.now() - downAt.t < 450; downAt = null;
+  if (!ok || fading() || warp) return;
+  const hit = pickAt(e.clientX, e.clientY);
+  if (hit) return clickTarget(hit.b, hit.mode);
+  clearTimeout(emptyClickT); emptyClickT = setTimeout(zoomOut, 280);   // wait a moment in case it's a double-click
+});
+el.addEventListener('dblclick', e => {
+  clearTimeout(emptyClickT);
+  const hit = pickAt(e.clientX, e.clientY);
+  if (!hit) return goRoot();
+  if (hit.b === home && bang.t < 1) return;
+  openItem(hit.b);
+});
+el.addEventListener('contextmenu', e => { e.preventDefault(); const hit = pickAt(e.clientX, e.clientY); showMenu(hit && hit.b, e.clientX, e.clientY); });
+
+let pinchOut = 0, lastUp = 0, lastWheel = 0, pinchLocked = false;
+function upLimit() { if (!focus) return view.mode === "uni" ? view.U.uR * 4 : multiR * 3.5; return viewFor(focus, focusMode).dist * 2.6; }
+el.addEventListener('wheel', e => {
+  e.preventDefault(); input(); hideMenu();
+  if (fly || fading()) return;
+  const off = camera.position.clone().sub(controls.target), d = off.length();
+  off.normalize();
+  const now = performance.now(), newGesture = now - lastWheel > 500; lastWheel = now;
+  if (newGesture) pinchLocked = false;
+  if (e.ctrlKey || e.metaKey || e.altKey) {          // pinch (or ⌘/⌥ + scroll) zooms
+    const k = Math.exp(e.deltaY * (e.ctrlKey ? 0.011 : 0.0025));
+    const lim = upLimit();
+    if (pinchLocked && k > 1) return;                  // one pinch = one level; lift your fingers to go up again
+    if (k > 1 && d * k > lim) {                       // keep pinching out at the edge → go up a level
+      pinchOut += Math.log(k);
+      camera.position.copy(controls.target).addScaledVector(off, Math.min(d * k, lim * 1.12));
+      if (pinchOut > 1.0 && performance.now() - lastUp > 1400) { pinchOut = 0; lastUp = performance.now(); pinchLocked = true; zoomOut(); }
+      return;
+    }
+    pinchOut = 0;
+    camera.position.copy(controls.target).addScaledVector(off, THREE.MathUtils.clamp(d * k, controls.minDistance, controls.maxDistance));
+  } else {                                            // two-finger scroll pans
+    const scale = d * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / innerHeight;
+    camera.updateMatrixWorld();
+    const right = new V3().setFromMatrixColumn(camera.matrixWorld, 0), up = new V3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const mv = right.multiplyScalar(e.deltaX * scale).addScaledVector(up, -e.deltaY * scale);
+    camera.position.add(mv); controls.target.add(mv); follow = null;
+  }
+}, { passive: false });
+document.getElementById('homeBtn').addEventListener('click', goRoot);
+
+/* ---------- open / reveal / copy ---------- */
+const HOST = window.fileUniverseHost || null;
+const FM = HOST && HOST.platform === 'win' ? 'File Explorer' : 'Finder';
+function openItem(b) { send('open', b); toast(b.dir ? `Opening ${b.name} in ${FM}` : `Opening ${b.name}`); }
+const menuEl = document.getElementById('menu');
+function hideMenu() { menuEl.classList.remove('on'); }
+function showMenu(b, x, y) {
+  const items = b ? [
+    ['fly', b.dir ? 'Go inside' : 'Fly to it'],
+    ['open', b.dir ? `Open in ${FM}` : 'Open'],
+    ['reveal', 'Show in enclosing folder'],
+    ['copy', 'Copy path'],
+    ['wh', isWormhole(b) ? 'Close this wormhole' : 'Make a wormhole here'],
+  ] : [['root', 'Back to the start'], ['up', 'Up one level']];
+  menuEl.innerHTML = (b ? `<div class="mh">${esc(relOf(b))}</div>` : '') + items.map(([a, t]) => `<div class="mi" data-a="${a}">${t}</div>`).join('');
+  menuEl._b = b; showCard(null);
+  menuEl.style.left = Math.min(x, innerWidth - 220) + 'px'; menuEl.style.top = Math.min(y, innerHeight - 180) + 'px';
+  menuEl.classList.add('on');
+}
+menuEl.addEventListener('click', e => {
+  const a = e.target.closest('.mi'); if (!a) return;
+  const b = menuEl._b, act = a.dataset.a; hideMenu();
+  if (act === 'root') return goRoot();
+  if (act === 'up') return zoomOut();
+  if (act === 'fly') return navigateTo(b, navMode(b));
+  if (act === 'open') return openItem(b);
+  if (act === 'reveal') return send('reveal', b);
+  if (act === 'copy') { send('copy', b); toast('Path copied'); }
+  if (act === 'wh') toggleWormhole(b);
+});
+addEventListener('pointerdown', e => { if (!menuEl.contains(e.target)) hideMenu(); });
+
+/* ---------- keyboard ---------- */
+const keys = new Set();
+const typing = () => document.activeElement === qEl;
+addEventListener('keydown', e => {
+  if (typing()) return;
+  const k = e.key;
+  if (k === '/' || (e.metaKey && k.toLowerCase() === 'f')) { e.preventDefault(); return focusSearch(); }
+  if (k === 'Escape') return zoomOut();
+  if (k.toLowerCase() === 'h' && !e.metaKey) return goRoot();
+  if (k === 'Enter' && bang.t < 1 && view.mode === 'multi') return startBang();
+  if (/^[1-9]$/.test(k) && !e.metaKey && !e.ctrlKey) { const b = whAt(+k - 1); if (b) return warpTo(b); }
+  keys.add(k.toLowerCase());
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+function keyFly(dt) {
+  if (!keys.size || fly || typing()) return;
+  const f = new V3(); camera.getWorldDirection(f);
+  const r = new V3().crossVectors(f, camera.up).normalize(), mv = new V3();
+  if (keys.has('w') || keys.has('arrowup')) mv.add(f);
+  if (keys.has('s') || keys.has('arrowdown')) mv.sub(f);
+  if (keys.has('d') || keys.has('arrowright')) mv.add(r);
+  if (keys.has('a') || keys.has('arrowleft')) mv.sub(r);
+  if (keys.has('e')) mv.add(camera.up);
+  if (keys.has('q')) mv.sub(camera.up);
+  if (!mv.lengthSq()) return;
+  follow = null;
+  const speed = Math.max(3, camera.position.distanceTo(controls.target) * 0.9) * (keys.has('shift') ? 5 : 1);
+  mv.normalize().multiplyScalar(speed * dt); camera.position.add(mv); controls.target.add(mv);
+}
+
+/* ================================================================
+   Search everything
+   ================================================================ */
+const qEl = document.getElementById('q'), resEl = document.getElementById('results'), qHint = document.getElementById('qhint');
+let lowerNames = [], results = [], sel = 0, qTimer = null;
+function focusSearch() { qEl.focus(); qEl.select(); }
+window.focusSearch = focusSearch;
+function runSearch() {
+  const q = qEl.value.trim().toLowerCase();
+  if (!q) { results = []; resEl.classList.remove('on'); return; }
+  const out = [];
+  for (let i = 1; i < bodies.length; i++) {
+    const n = lowerNames[i], at = n.indexOf(q); if (at < 0) continue;
+    const b = bodies[i];
+    out.push([(at === 0 ? 0 : 1) + (n === q ? -1 : 0) + (b.dir ? 0 : 0.3) + b.depth * 0.02 + n.length * 0.002, b]);
+  }
+  out.sort((a, b) => a[0] - b[0]);
+  results = out.slice(0, 60).map(x => x[1]); sel = 0;
+  const more = out.length > results.length ? `<div class="more">${(out.length - results.length).toLocaleString()} more. Keep typing to narrow it down.</div>` : '';
+  resEl.innerHTML = results.length ? results.map((b, i) => resultRow(b, i)).join('') + more : `<div class="more">Nothing called “${esc(qEl.value)}”</div>`;
+  resEl.classList.add('on');
+}
+function resultRow(b, i) {
+  const where = b.parent ? relOf(b.parent) : '';
+  const meta = b.dir ? `${KIND_NAME[b.kind] || 'folder'}` : fmtBytes(b.size);
+  return `<div class="row${i === sel ? ' sel' : ''}" data-id="${b.id}"><i class="${b.dir ? 'dir' : ''}" style="background:${colorOf(b)}"></i><span class="col"><span class="nm">${esc(b.name)}</span><span class="pa">${esc(where)}</span></span><span class="mt">${meta}</span></div>`;
+}
+function highlightSel() { [...resEl.querySelectorAll('.row')].forEach((r, i) => r.classList.toggle('sel', i === sel)); const r = resEl.querySelectorAll('.row')[sel]; if (r) r.scrollIntoView({ block: 'nearest' }); }
+function chooseResult(b, open) {
+  if (!b) return;
+  if (open) openItem(b); else navigateTo(b, navMode(b));
+  resEl.classList.remove('on'); qEl.blur();
+}
+qEl.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { qTimer = null; runSearch(); }, 90); input(); });
+qEl.addEventListener('focus', () => { qHint.style.opacity = 0; if (HOST) HOST.keyboard(true); if (qEl.value) runSearch(); });
+qEl.addEventListener('blur', () => { qHint.style.opacity = 1; if (HOST) HOST.keyboard(false); setTimeout(() => resEl.classList.remove('on'), 180); });
+qEl.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, results.length - 1); highlightSel(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); highlightSel(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (qTimer) { clearTimeout(qTimer); qTimer = null; runSearch(); } chooseResult(results[sel], e.metaKey || e.ctrlKey); }
+  else if (e.key === 'Escape') { qEl.value = ''; results = []; resEl.classList.remove('on'); qEl.blur(); }
+});
+resEl.addEventListener('mousedown', e => e.preventDefault());   // keep focus while clicking a result
+resEl.addEventListener('click', e => { const r = e.target.closest('.row'); if (r) chooseResult(bodies[+r.dataset.id], false); });
+resEl.addEventListener('dblclick', e => { const r = e.target.closest('.row'); if (r) chooseResult(bodies[+r.dataset.id], true); });
+resEl.addEventListener('contextmenu', e => { e.preventDefault(); const r = e.target.closest('.row'); if (r) showMenu(bodies[+r.dataset.id], e.clientX, e.clientY); });
+
+/* ================================================================
+   Contents panel: what's inside the folder you're looking at
+   ================================================================ */
+const panelEl = document.getElementById('panel'), plist = document.getElementById('plist');
+let panelFor = null;
+function containerOf() {
+  if (view.mode === 'multi' && bang.t < 1) return null;
+  if (focus) return focus.dir ? focus : focus.parent;
+  return view.mode === 'uni' ? view.U : home;
+}
+function renderPanel(force) {
+  const c = containerOf();
+  if (!c) { panelEl.classList.add('hidden'); panelFor = null; return; }
+  panelEl.classList.remove('hidden');
+  if (c === panelFor && !force) { markPanelFocus(); return; }
+  panelFor = c;
+  const { f, d } = countOf(c);
+  document.getElementById('pk').textContent = KIND_NAME[c.kind] || 'Folder';
+  document.getElementById('pt').textContent = c.name;
+  document.getElementById('ps').textContent = `${d.toLocaleString()} folder${d === 1 ? '' : 's'} · ${f.toLocaleString()} file${f === 1 ? '' : 's'}`;
+  const folders = c.kids.filter(k => k.dir).sort((a, b) => b.count - a.count);
+  const files = c.kids.filter(k => !k.dir).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const all = folders.concat(files), CAP = 400;
+  let html = c.parent ? `<div class="row up" data-id="${c.parent.id}"><span class="nm">‹ ${esc(c.parent.name)}</span></div>` : '';
+  html += all.slice(0, CAP).map(b => `<div class="row" data-id="${b.id}"><i class="${b.dir ? 'dir' : ''}" style="background:${colorOf(b)}"></i><span class="nm">${esc(b.name)}</span><span class="mt">${b.dir ? b.count.toLocaleString() + ' items' : fmtBytes(b.size)}</span></div>`).join('');
+  if (all.length > CAP) html += `<div class="more">${(all.length - CAP).toLocaleString()} more. Use search to find them.</div>`;
+  if (!all.length) html += `<div class="more">This folder is empty.</div>`;
+  plist.innerHTML = html; plist.scrollTop = 0;
+  markPanelFocus();
+}
+function markPanelFocus() { plist.querySelectorAll('.row').forEach(r => r.classList.toggle('sel', focus && +r.dataset.id === focus.id && !r.classList.contains('up'))); }
+plist.addEventListener('click', e => { const r = e.target.closest('.row'); if (!r) return; input(); const b = bodies[+r.dataset.id]; navigateTo(b, r.classList.contains('up') ? (b === home ? 'root' : navMode(b)) : navMode(b)); });
+plist.addEventListener('dblclick', e => { const r = e.target.closest('.row'); if (!r || r.classList.contains('up')) return; openItem(bodies[+r.dataset.id]); });
+plist.addEventListener('contextmenu', e => { e.preventDefault(); const r = e.target.closest('.row'); if (r) showMenu(bodies[+r.dataset.id], e.clientX, e.clientY); });
+plist.addEventListener('mouseover', e => { const r = e.target.closest('.row'); if (r && !r.classList.contains('up')) setHover(bodies[+r.dataset.id]); });
+plist.addEventListener('mouseleave', () => setHover(null));
+
+/* ================================================================
+   Labels, reticle, and the clickable path at the top
+   ================================================================ */
+const labelBox = document.getElementById('labels'), labelPool = [];
+function lbl(i) { while (labelPool.length <= i) { const d = document.createElement('div'); d.className = 'lbl'; labelBox.appendChild(d); labelPool.push(d); } return labelPool[i]; }
+let labelList = [];
+function chooseLabels() {
+  const L = [];
+  if (view.mode === 'multi') { if (bang.t > 0.6) for (const U of universes) L.push([U, 'bubble']); L.push([home, null]); }
+  else {
+    const U = view.U, inside = insideGalaxy(); if (U.worlds.length && !inside) L.push([U, 'center']);
+    for (const g of U.gals) L.push([g, g === active ? 'core' : inside ? 'sib' : 'galaxy']);
+    if (active && camera.position.distanceTo(_v.set(active.x, active.y, active.z)) < active.gR * 2.9) {
+      const cam = camera.position;
+      for (const [s] of active.suns.map(s => [s, s.radius / Math.sqrt(dist2(s, cam))]).sort((a, b) => b[1] - a[1]).slice(0, 60)) L.push([s, null]);
+    }
+  }
+  let host = null;
+  if (focus) {
+    if (focus.kind === 'giant' || focus.kind === 'sun' || focus.kind === 'home' || (focus.kind === 'galaxy' && focusMode === 'core') || (focus.kind === 'universe' && focusMode === 'center')) host = focus;
+    else if (focus.kind === 'planet') host = focus.parent;
+  }
+  if (host) for (const c of host.kids) if (!c.belt && (c.kind === 'planet' || c.kind === 'giant')) L.push([c, null]);
+  if (focus && focus.kind === 'planet') L.push([focus, null]);
+  labelList = L.slice(0, 120);
+}
+function labelRad(b, mode) { return b.kind === 'universe' ? (mode === 'bubble' ? b.bR * 0.6 * bangE() : b.radius) : b.kind === 'galaxy' ? (mode === 'core' ? BH_R : b.gR * 0.2) : b.radius; }
+// where a neighbour is: on screen, or pinned to the edge of the free space pointing the way
+const ARROWS = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+function edgeSpot(b) {
+  pos(b); _pr.set(b.x, b.y, b.z).applyMatrix4(camera.matrixWorldInverse);
+  const W = innerWidth, H = innerHeight, f = H * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const L = 60, Rt = W - (panelEl.classList.contains('hidden') ? 60 : 380), Tp = 150, Bt = H - 86, cx = (L + Rt) / 2, cy = (Tp + Bt) / 2;
+  if (_pr.z < 0) {
+    const x = W / 2 + _pr.x / -_pr.z * f, y = H / 2 - _pr.y / -_pr.z * f;
+    if (x > L && x < Rt && y > Tp && y < Bt) return { x, y, edge: false };
+  }
+  let dx = _pr.x, dy = -_pr.y; if (Math.abs(dx) + Math.abs(dy) < 1e-9) dx = 1;
+  const t = Math.min((dx > 0 ? Rt - cx : cx - L) / Math.max(Math.abs(dx), 1e-9), (dy > 0 ? Bt - cy : cy - Tp) / Math.max(Math.abs(dy), 1e-9));
+  return { x: cx + dx * t, y: cy + dy * t, edge: true, arrow: ARROWS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8] };
+}
+function updateLabels() {
+  let i = 0;
+  for (const [b, mode] of labelList) {
+    const sib = mode === 'sib';
+    const s = sib ? edgeSpot(b) : screenOf(b, labelRad(b, mode), mode);
+    if (!s || (!sib && (s.x < -50 || s.x > innerWidth + 50 || s.y < -20 || s.y > innerHeight + 20))) continue;
+    let op = 1;
+    if (b.kind === 'planet' || b.kind === 'giant') op = THREE.MathUtils.clamp((s.r - 1.5) / 3, 0, 1);
+    if (b.kind === 'galaxy' && mode === 'galaxy') op = THREE.MathUtils.clamp((s.r - 3) / 10, 0.4, 1);
+    if (b.kind === 'universe' && mode === 'bubble') op = THREE.MathUtils.clamp((bang.t - 0.6) / 0.3, 0, 1);
+    if (op <= 0.02) continue;
+    const d = lbl(i++);
+    const pre = b === home && view.mode === 'multi' && bang.t < 1;
+    const html = pre ? `${esc(b.name)}<span class="sub">click to begin</span>` : null;
+    const text = sib ? (s.edge ? `${s.arrow}  ${b.name}` : b.name) : b.kind === 'universe' && mode === 'center' ? 'Loose files' : b.name;
+    if (html) { if (d._h !== html) { d.innerHTML = html; d._h = html; } } else if (d._h !== text) { d.textContent = text; d._h = text; }
+    const nav = b.kind === 'galaxy' || b.kind === 'sun' || b === home || (b.kind === 'universe' && mode === 'bubble');
+    const cls = 'lbl ' + (sib ? 'sib' : b.kind === 'universe' ? (mode === 'bubble' ? 'universe' : 'sun') : b.kind === 'galaxy' ? 'galaxy' : b.kind === 'home' ? 'home' : b.kind === 'sun' ? 'sun' : '') + (nav ? ' nav' : '');
+    if (d.className !== cls) d.className = cls;
+    d.dataset.id = b.id; d.dataset.mode = mode || '';
+    if (sib) d.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -50%)`;
+    else { const off = Math.max(Math.min(s.r, 300), 4) * 0.72 + 6; d.style.transform = `translate(${(s.x + off).toFixed(1)}px, ${(s.y - off - 6).toFixed(1)}px)`; }
+    d.style.opacity = op.toFixed(2); d.style.display = '';
+  }
+  for (; i < labelPool.length; i++) labelPool[i].style.display = 'none';
+  const s = hovered && hoverMode !== 'sib' && screenOf(hovered, labelRad(hovered, hoverMode), hoverMode);
+  if (s) { const sz = Math.max(22, Math.min(s.r * 2.5, innerHeight * 0.8)); reticle.style.width = reticle.style.height = sz + 'px'; reticle.style.transform = `translate(${s.x - sz / 2}px, ${s.y - sz / 2}px)`; reticle.classList.add('on'); }
+  else reticle.classList.remove('on');
+}
+// name tags you can click, double-click and right-click like the thing itself
+const labelOf = e => { const d = e.target.closest('.lbl.nav'); return d ? { b: bodies[+d.dataset.id], mode: d.dataset.mode || undefined } : null; };
+labelBox.addEventListener('click', e => { const h = labelOf(e); if (!h || !h.b) return; input(); hideMenu(); clickTarget(h.b, h.mode); });
+labelBox.addEventListener('dblclick', e => { const h = labelOf(e); if (h && h.b && !(h.b === home && bang.t < 1)) openItem(h.b); });
+labelBox.addEventListener('contextmenu', e => { const h = labelOf(e); if (!h) return; e.preventDefault(); showMenu(h.b, e.clientX, e.clientY); });
+labelBox.addEventListener('mouseover', e => { const h = labelOf(e); if (h && h.b) { setHover(h.b, h.mode); showCard(h); } });
+labelBox.addEventListener('mouseout', e => { if (labelOf(e)) needPick = true; });
+labelBox.addEventListener('wheel', e => { e.preventDefault(); el.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
+const whereEl = document.getElementById('where');
+function setWhere(b, mode) {
+  const at = b || (view.mode === 'uni' ? view.U : home);
+  const chain = at ? chainOf(at) : [];
+  let what = '';
+  if (b) what = b.kind === 'universe' ? (mode === 'center' ? 'loose files' : 'universe') : b.kind === 'galaxy' ? (mode === 'core' ? 'black hole' : 'galaxy')
+    : b.kind === 'sun' ? 'star system' : b.kind === 'home' ? 'home star' : b.kind === 'giant' ? 'ringed giant' : KINDS[kindOf(b)].label.toLowerCase();
+  whereEl.innerHTML = chain.map((x, i) => `<a data-id="${x.id}" class="${i === chain.length - 1 ? 'cur' : ''}">${esc(x.name)}</a>`).join('<i>›</i>') + (what ? ` <span>· ${what}</span>` : '');
+  renderPanel();
+}
+whereEl.addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a || fading()) return;
+  input();
+  const b = bodies[+a.dataset.id];
+  navigateTo(b, b === home ? 'root' : navMode(b));
+});
+
+/* ================================================================
+   Wormholes: your own shortcuts across the multiverse.
+   Right-click anything → "Make a wormhole", then jump there from anywhere: the dock at the bottom, or keys 1–9.
+   A swirling portal marks each one, and they're kept on this computer.
+   ================================================================ */
+const WH_KEY = 'fileUniverse.wormholes';
+let wormholes = [];
+try { wormholes = JSON.parse(localStorage.getItem(WH_KEY) || '[]').filter(x => typeof x === 'string').slice(0, 9); } catch (e) { wormholes = []; }
+const saveWH = () => {
+  try { localStorage.setItem(WH_KEY, JSON.stringify(wormholes)); } catch (e) {}
+  if (bridge) bridge.postMessage({ action: 'wormholes', list: wormholes.slice() });   // the app keeps them too
+};
+// the app hands back the ones it kept when the page starts
+window.setWormholes = list => {
+  if (!Array.isArray(list)) return;
+  wormholes = list.filter(x => typeof x === 'string').slice(0, 9);
+  try { localStorage.setItem(WH_KEY, JSON.stringify(wormholes)); } catch (e) {}
+  renderDock();
+};
+const dockEl = document.getElementById('dock');
+const isWormhole = b => wormholes.includes(relOf(b));
+function renderDock() {
+  const items = wormholes.map((rel, i) => ({ rel, i, b: home ? findRel(rel) : null }));
+  dockEl.innerHTML = `<span class="dh">Wormholes</span>` + (items.length
+    ? items.map(({ rel, i, b }) => `<div class="wh${b ? '' : ' gone'}" data-i="${i}" title="${esc(rel)}"><i></i><span>${esc(b ? b.name : rel.split('/').pop())}</span><kbd>${i + 1}</kbd></div>`).join('')
+    : `<span class="hint">Right-click any folder or file to make a shortcut here</span>`);
+  buildPortals();
+}
+function toggleWormhole(b) {
+  const rel = relOf(b), i = wormholes.indexOf(rel);
+  if (i >= 0) { wormholes.splice(i, 1); toast(`Wormhole to ${b.name} closed`); }
+  else { if (wormholes.length >= 9) wormholes.shift(); wormholes.push(rel); toast(`Wormhole open · press ${wormholes.indexOf(rel) + 1} to jump to ${b.name}`, 2600); }
+  saveWH(); renderDock();
+}
+const whAt = i => { const rel = wormholes[i]; return rel && home ? findRel(rel) : null; };
+dockEl.addEventListener('click', e => {
+  const w = e.target.closest('.wh'); if (!w) return;
+  const i = +w.dataset.i, b = whAt(i);
+  if (!b) { wormholes.splice(i, 1); saveWH(); renderDock(); return toast("That one's gone (the folder moved or was deleted), so it's closed"); }
+  warpTo(b);
+});
+dockEl.addEventListener('contextmenu', e => { const w = e.target.closest('.wh'); if (!w) return; e.preventDefault(); const b = whAt(+w.dataset.i); if (b) showMenu(b, e.clientX, e.clientY); });
+
+// the portal that marks each wormhole's far end
+const portalGroup = new THREE.Group(); scene.add(portalGroup);
+const portalMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 }, uSize: { value: 1 }, uMinPx: { value: 26 }, uPx: { value: 500 }, uHot: { value: 0 } },
+  vertexShader: LD_VP + `uniform float uSize; uniform float uMinPx; uniform float uPx; varying vec2 vUv;
+    void main(){ vUv = position.xy; vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+      float s = max(uSize, uMinPx * -mv.z / uPx); mv.xy += position.xy * s; gl_Position = projectionMatrix * mv;` + LD_V + `}`,
+  fragmentShader: LD_FP + `uniform float uTime; uniform float uHot; varying vec2 vUv;
+    void main(){ ` + LD_F + `
+      float r = length(vUv); if (r > 1.0) discard;
+      float a = atan(vUv.y, vUv.x);
+      float sw = sin(a * 3.0 + log(r + 0.03) * 7.0 - uTime * 2.2) * 0.5 + 0.5;
+      float throat = smoothstep(0.3, 0.38, r);
+      vec3 c = mix(vec3(0.3, 0.55, 1.0), vec3(0.9, 0.42, 1.0), sw);
+      vec3 col = c * (exp(-pow((r - 0.55) / 0.14, 2.0)) * (0.5 + 0.9 * sw) + exp(-pow((r - 0.55) / 0.4, 2.0)) * 0.18 * sw) * throat;
+      col += vec3(0.85, 0.92, 1.0) * exp(-pow((r - 0.38) / 0.025, 2.0)) * (0.9 + uHot);
+      gl_FragColor = vec4(col * smoothstep(1.0, 0.8, r) * (1.0 + uHot * 0.6), 1.0);
+    }`
+});
+portalMat.userData.shared = true;
+let portals = [];
+function buildPortals() {
+  portalGroup.clear();
+  portals = wormholes.map(rel => home && findRel(rel)).filter(Boolean).map(b => {
+    const mat = portalMat.clone(); mat.uniforms = THREE.UniformsUtils.clone(portalMat.uniforms);
+    const m = new THREE.Mesh(quadGeo, mat); m.frustumCulled = false; m.visible = false; portalGroup.add(m);
+    return { b, mode: navMode(b) === 'overview' ? 'bubble' : navMode(b), m };
+  });
+}
+// a wormhole's far end shows only where its place is in the space you're in
+function portalSpot(p, out) {
+  const b = p.b;
+  if (view.mode === 'multi') {
+    if (b.kind === 'universe') { uPos(b, out); const r = b.bR * Math.max(bangE(), 1e-3); out.y += r * 1.05; return r * 0.18; }
+    if (b.universe || bang.t < 1) return 0;
+  } else if (b.universe !== view.U || b === view.U) return 0;
+  const r = labelRad(b, navMode(b));
+  pos(b);
+  out.set(b.x, b.y + (b.kind === 'galaxy' ? b.gR * 0.3 : r * 2.6), b.z);
+  return b.kind === 'galaxy' ? b.gR * 0.05 : r * 0.8;
+}
+function updatePortals(px) {
+  for (const p of portals) {
+    const s = portalSpot(p, p.m.position);
+    p.m.visible = s > 0; p.size = s;
+    const u = p.m.material.uniforms; u.uSize.value = s; u.uTime.value = T; u.uPx.value = px; u.uHot.value = hovered === p.b && hoverMode === 'wh' ? 1 : 0;
+  }
+}
+function pickPortals(test) {
+  for (const p of portals) if (p.m.visible) {
+    const s = screenAt(p.m.position, Math.max(p.size, 1e-9));
+    if (s) test(p, s);
+  }
+}
+
+// travel through one: the stars stretch into a tunnel, you come out the other side
+let warp = null;
+const WARP_IN = 0.45, WARP_OUT = 0.65;
+function warpTo(b, mode) {
+  if (!b || warp) return;
+  input(); hideMenu(); showCard(null);
+  if (bang.t < 1) { bang.t = 1; bang.running = false; }
+  fly = null; follow = null; controls.enabled = false;
+  warp = { start: performance.now(), b, mode: mode === undefined ? navMode(b) : mode, jumped: false };
+}
+function jumpTo(b, mode) {
+  const U = b.universe;
+  if (!U) { if (view.mode !== 'multi') setMode('multi'); }
+  else if (view.mode !== 'uni' || view.U !== U) setMode('uni', U);
+  if (b === U && (mode == null || mode === 'bubble')) mode = 'overview';
+  T = clockTime(); FRAME++;
+  if (b.kind === 'galaxy' || b.galaxy) activate(b.galaxy);
+  const v = viewFor(b, mode), t = targetPos(b, mode);
+  controls.target.copy(t); camera.position.copy(t).addScaledVector(v.dir, v.dist); camera.lookAt(t);
+  focus = b; focusMode = mode; follow = b; followLast.copy(t); followRelOf = null;
+  controls.minDistance = b.kind === 'galaxy' ? BH_R * 1.6 : b.kind === 'universe' ? 10 : b.radius * 1.3;
+  setWhere(b, mode); lastSlow = 0;
+}
+function tickWarp(now) {
+  const u = warpPass.uniforms;
+  if (!warp) { u.uWarp.value = 0; return; }
+  const t = (now - warp.start) / 1000;
+  let k;
+  if (t < WARP_IN) { k = Math.pow(t / WARP_IN, 2); camera.position.lerp(controls.target, 0.04); }
+  else {
+    if (!warp.jumped) { warp.jumped = true; jumpTo(warp.b, warp.mode); }
+    k = Math.pow(Math.max(0, 1 - (t - WARP_IN) / WARP_OUT), 2);
+  }
+  u.uWarp.value = k; u.uTime.value = t;
+  camera.fov = 38 + 55 * k; camera.updateProjectionMatrix();
+  if (t >= WARP_IN + WARP_OUT) { warp = null; camera.fov = 38; camera.updateProjectionMatrix(); controls.enabled = true; u.uWarp.value = 0; }
+}
+
+/* ================================================================
+   Black hole lensing (only near the black hole, fading out with distance)
+   ================================================================ */
+const _bh = new V3();
+function updateLens() {
+  const u = lensPass.uniforms;
+  // bend light only while you're looking at the black hole itself (not when it happens to sit behind a planet you're visiting)
+  const looking = focus === active || (focus && focus.sys === active && focus.kind !== 'sun');
+  if (!active || view.mode !== 'uni' || !looking) { u.uOn.value = 0; return; }
+  _bh.set(active.x, active.y, active.z);
+  const dist = camera.position.distanceTo(_bh);
+  _bh.project(camera);
+  if (_bh.z > 1 || dist < BH_R * 1.2) { u.uOn.value = 0; return; }
+  const rs = Math.tan(Math.asin(Math.min(0.999, BH_R / dist))) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.5;
+  u.uCenter.value.set(_bh.x * 0.5 + 0.5, _bh.y * 0.5 + 0.5); u.uAspect.value = innerWidth / innerHeight;
+  // bend light only right around the black hole, and not when you're so close the effect turns into smears
+  u.uRs.value = rs; u.uRe.value = rs * 1.3; u.uOn.value = rs > 0.012 && rs < 0.16 ? 1 : 0;   // only once you can actually see the black hole
+}
+
+/* ================================================================
+   Main loop. Capped so a wallpaper doesn't cook your laptop:
+   60 fps while you're interacting, 30 when idle, 20 when you're in another app.
+   ================================================================ */
+let paused = false, lastFrame = performance.now(), lastRender = 0, lastSlow = 0, loaded = false, appActive = true, lowPower = false;
+const STATS = { slow: 0, matrices: 0, js: 0 };
+function chooseActive() {
+  if (view.mode !== 'uni') return activate(null);
+  let best = null, bm = Infinity;
+  for (const g of view.U.gals) { const m = camera.position.distanceTo(_v.set(g.x, g.y, g.z)) / g.gR; if (m < bm) { bm = m; best = g; } }
+  activate(bm < 3.0 ? best : null);
+}
+function wantFps(now) {
+  if (fly || warp || bang.running || pointerDown || keys.size || now - lastInput < 2500 || fading()) return lowPower ? 30 : 60;
+  if (lowPower) return appActive ? 20 : 15;
+  return appActive ? 30 : 20;
+}
+function frame() {
+  if (paused) return;
+  requestAnimationFrame(frame);
+  const now = performance.now();
+  if (now - lastRender < 1000 / wantFps(now) - 2) return;
+  lastRender = now;
+  const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  T = clockTime(); FRAME++;
+  if (loaded) {
+    STATS.slow = 0;
+    tickBang(now); tour(now); keyFly(dt); updateCamera(); tickWarp(now);
+    if (bang.running && bang.tb > 0 && bang.tb < 1.2) {   // the shockwave shakes the camera a little
+      const a = camera.position.distanceTo(controls.target) * 0.005 * Math.exp(-bang.tb * 4);
+      camera.position.x += (Math.random() - 0.5) * a; camera.position.y += (Math.random() - 0.5) * a; camera.position.z += (Math.random() - 0.5) * a;
+    }
+    if (!fly) controls.update(dt);
+    if (now - lastSlow > 400) { const t1 = performance.now(); lastSlow = now; chooseActive(); assignSuns(); assignWorlds(); chooseLabels(); STATS.slow = performance.now() - t1; }
+    const t2 = performance.now(); updateWorldMatrices(); updateSunPool(); STATS.matrices = performance.now() - t2;
+    if (view.mode === 'uni') spinGalaxies(); else placeUniverses();
+    // near a galaxy's core, thin out its glow so the black hole stays black instead of washing out the screen
+    let near = 1;
+    if (view.mode === 'uni' && active) near = THREE.MathUtils.smoothstep(camera.position.distanceTo(_v.set(active.x, active.y, active.z)) / active.gR, 0.02, 0.3);
+    gasOp = 0.15 + 0.85 * near; cloudOp = 0.45 + 0.55 * near;
+    hazeOp = view.mode === 'uni' ? THREE.MathUtils.smoothstep(camera.position.length() / view.U.uR, 0.55, 1.25) : 1;
+    const flare = bangFX.update(dt);
+    if (!lowPower) bloom.strength = 0.3 + 0.45 * near + flare;   // less glow bleeding over the black hole up close
+    if (view.mode === 'uni') {
+      const inside = insideGalaxy(), kk = Math.min(1, dt * 4);
+      for (const g of view.U.gals) if (g.obj) {
+        const o = g.obj, want = !inside || g === active ? 1 : 0.1;
+        o.op.v += (want - o.op.v) * kk;
+        const nn = g === active ? near : 1;
+        o.core.material.opacity = 0.3 * nn * o.op.v;
+        o.disc.material.opacity = o.discBase * (0.25 + 0.75 * nn) * o.op.v;
+      }
+    }
+    if (needPick && mouseXY.x >= 0 && !menuEl.classList.contains('on')) { needPick = false; const hit = pickAt(mouseXY.x, mouseXY.y); setHover(hit && hit.b, hit && hit.mode); showCard(hit); }
+  }
+  // keep the near clipping plane in step with how close you are, so tiny moons don't get clipped away
+  const camD = camera.position.distanceTo(controls.target), wantNear = THREE.MathUtils.clamp(camD * 0.004, 0.0005, 2);
+  if (Math.abs(camera.near - wantNear) > camera.near * 0.25) { camera.near = wantNear; camera.updateProjectionMatrix(); }
+  sky.position.copy(camera.position);
+  starMat.uniforms.uTime.value = T;
+  dust.uniforms.uScale.value = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target) / 60, 0.15, 60);
+  const px = innerHeight * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * renderer.getPixelRatio(), dpr = renderer.getPixelRatio();
+  sunGlowMat.uniforms.uPx.value = px; sunGlowMat.uniforms.uDPR.value = dpr;
+  if (loaded) updatePortals(px / dpr);
+  gasMat.uniforms.uPx.value = px / dpr; cloudMat.uniforms.uPx.value = px; cloudMat.uniforms.uDPR.value = dpr; dots.material.uniforms.uDPR.value = dpr;
+  hiMesh.material.uniforms.uTime.value = T; loMesh.material.uniforms.uTime.value = T;
+  blackHole.diskMat.uniforms.uTime.value = T;
+  blackHole.photon.quaternion.copy(camera.quaternion).premultiply(_q.copy(blackHole.group.quaternion).invert());
+  for (const g of sunPool) if (g.visible) g.userData.mat.uniforms.uTime.value = T;
+  finishPass.uniforms.uTime.value = T % 100;
+  updateLens();
+  STATS.js = performance.now() - now;
+  composer.render(dt);
+  if (loaded) updateLabels();
+}
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+
+/* ================================================================
+   API for the Mac / Windows app
+   ================================================================ */
+let skyBaked = false;
+function findRel(rel) { const parts = rel.split('/'); let b = home; for (let i = 1; i < parts.length && b; i++) b = b.kids.find(k => k.name === parts[i]); return b; }
+window.loadUniverse = function (data, reset) {
+  const keep = focus && relOf(focus), keepMode = focusMode, keepU = view.U && relOf(view.U);
+  build(data);
+  lowerNames = bodies.map(b => b.name.toLowerCase());
+  buildUniverses();
+  fly = null; hovered = null; panelFor = null;
+  const files = bodies.filter(b => !b.dir).length;
+  document.getElementById('title').textContent = data.rootName || home.name;
+  document.getElementById('stats').textContent =
+    `${files.toLocaleString()} worlds · ${allSuns.length.toLocaleString()} star systems · ${galaxies.length.toLocaleString()} galaxies · ${universes.length.toLocaleString()} universes` + (data.truncated ? ' · nearest shown' : '');
+  document.getElementById('loading').style.opacity = 0;
+  renderDock();
+  T = clockTime(); FRAME++;
+  if (!loaded || reset) {
+    loaded = true;
+    if (reset) { bang.t = 1; bang.running = false; } else { bang.t = 0; bang.running = false; }
+    if (!skyBaked) { bakeSky(new THREE.Color(0.42, 0.22, 0.7), new THREE.Color(0.08, 0.3, 0.55), 0, false); skyBaked = true; }
+    setMode('multi');
+    placeUniverses();
+    // everything starts folded up inside you. Click Sripapa to let it out.
+    const v = viewFor(home, null);
+    controls.target.set(0, 0, 0); camera.position.copy(v.dir).multiplyScalar(Math.max(v.dist * 1.6, 260));
+    focus = home; focusMode = null; follow = null; setWhere(home, null);
+    if (reset) flyOverview(3);
+  } else {
+    const U = keepU && findRel(keepU);
+    setMode(U ? 'uni' : 'multi', U);
+    const b = keep && findRel(keep);
+    if (b) { focus = b; focusMode = keepMode; follow = b; followLast.copy(targetPos(b, keepMode)); } else { focus = follow = null; }
+    setWhere(focus, focusMode);
+    renderPanel(true);
+  }
+  lastSlow = 0;
+};
+window.setPaused = p => {
+  if (p === paused) return; paused = p;
+  if (p) pausedAt = performance.now(); else { pausedTotal += performance.now() - pausedAt; lastFrame = performance.now(); requestAnimationFrame(frame); }
+};
+window.setFocused = on => { appActive = !!on; };
+window.setLowPower = on => {
+  lowPower = !!on; qualityDPR = on ? 0.75 : 1;
+  bloom.enabled = !on; const r = maxDPR();
+  renderer.setPixelRatio(r); composer.setPixelRatio(r); composer.setSize(innerWidth, innerHeight);
+  starMat.uniforms.uDPR.value = r; dust.uniforms.uDPR.value = r;
+};
+window.Universe = { stats: STATS, view, bang, bodies: () => bodies, universes: () => universes, galaxies: () => galaxies, home: () => home,
+  flyTo, flyOverview, zoomOut, navigateTo, startBang, goRoot, camera, controls, scene, pickAt, screenOf, labelRad, warpTo, toggleWormhole, wormholes: () => wormholes.slice(), insideGalaxy,
+  state: () => ({ mode: view.mode, focus: focus && relOf(focus), focusMode, fly: !!fly, active: active && active.name }) };
+
+/* ================================================================
+   A made-up multiverse for previewing in a normal browser
+   ================================================================ */
+function demo() {
+  const parent = [], dir = [], size = [], name = [];
+  const R = mulberry(7);
+  const add = (n, p, d, s) => { name.push(n); parent.push(p); dir.push(d ? 1 : 0); size.push(Math.round(s || 0)); return name.length - 1; };
+  const pick = a => a[Math.floor(R() * a.length)];
+  const files = (p, n, stem, exts) => { for (let i = 0; i < n; i++) { const e = pick(exts); add(`${stem} ${i + 1}.${e}`, p, false, Math.pow(10, 3 + R() * 5)); } };
+  const root = add('Sripapa', -1, true);
+  files(root, 6, 'Untitled', ['pdf', 'png', 'txt']);
+  const specs = [
+    ['Documents', 6, ['pdf', 'docx', 'pages', 'xlsx', 'numbers', 'txt']],
+    ['Desktop', 3, ['pdf', 'docx', 'png', 'key', 'xlsx', 'py']],
+    ['Pictures', 4, ['jpg', 'heic', 'png', 'arw', 'mov']],
+    ['Developer', 7, ['py', 'js', 'ts', 'swift', 'json', 'md', 'cpp']],
+    ['Music', 2, ['mp3', 'm4a', 'wav']],
+    ['Movies', 1, ['mov', 'mp4']],
+    ['Downloads', 2, ['zip', 'pdf', 'dmg', 'png', 'mp4']],
+    ['School', 5, ['pdf', 'pptx', 'docx', 'ipynb', 'cpp']],
+  ];
+  const words = ['Archive', 'Project', 'Notes', 'Trip', 'Course', 'Album', 'Client', 'Draft', 'Research', 'Work'];
+  for (const [un, ng, ex] of specs) {
+    const u = add(un, root, true);
+    files(u, 3 + Math.floor(R() * 12), un.slice(0, -1) + ' file', ex);
+    for (let g = 0; g < ng; g++) {
+      const gid = add(`${pick(words)} ${g + 1}`, u, true);
+      files(gid, 2 + Math.floor(R() * 10), 'File', ex);
+      const ns = 2 + Math.floor(Math.pow(R(), 1.5) * 22);
+      for (let s = 0; s < ns; s++) {
+        const sid = add(`${pick(words)} ${s + 1}`, gid, true);
+        files(sid, 2 + Math.floor(Math.pow(R(), 2) * 40), 'File', ex);
+        const nk = Math.floor(R() * 3);
+        for (let k = 0; k < nk; k++) { const kid = add(['src', 'assets', 'old', 'exports', 'raw'][k % 5], sid, true); files(kid, 2 + Math.floor(R() * 18), 'item', ex); }
+      }
+    }
+  }
+  return { rootName: 'Sripapa', parent, dir, size, name, truncated: false };
+}
+
+requestAnimationFrame(frame);
+setTimeout(() => { if (!bridge && !loaded) window.loadUniverse(demo()); }, 200);
+if (bridge) bridge.postMessage({ action: 'ready' });
+})();
+</script>
+</body>
+</html>

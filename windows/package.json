@@ -1,0 +1,20 @@
+{
+  "name": "file-universe",
+  "productName": "File Universe",
+  "version": "0.3.0",
+  "description": "A live wallpaper that turns your files into a multiverse.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . FileUniverse --platform=win32 --arch=x64 --out=dist --overwrite --no-asar --ignore=^/dist"
+  },
+  "dependencies": {
+    "koffi": "2.16.4"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "@electron/packager": "20.3.0"
+  },
+  "author": "Sripapa Ventures"
+}

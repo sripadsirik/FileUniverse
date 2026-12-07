@@ -1,0 +1,6 @@
+# built app and packaging output
+FileUniverse.app/
+windows/node_modules/
+windows/dist/
+*.zip
+.DS_Store
