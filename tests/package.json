@@ -1,0 +1,7 @@
+{
+  "name": "file-universe-checks",
+  "private": true,
+  "description": "Loads the universe page in a headless browser and fails on any error.",
+  "scripts": { "check": "node check.mjs" },
+  "devDependencies": { "playwright-core": "1.57.0" }
+}

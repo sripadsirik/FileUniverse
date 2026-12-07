@@ -10,6 +10,14 @@ if ! xcrun --find swiftc >/dev/null 2>&1; then
   exit 1
 fi
 
+# Load the page in a headless browser first and stop if anything throws or it never finishes loading.
+if [ "${SKIP_CHECK:-}" != "1" ] && command -v node >/dev/null 2>&1 && [ -d tests/node_modules ]; then
+  echo "Checking the page..."
+  (cd tests && node check.mjs --quick) || { echo; echo "The page check failed, so the app wasn't built."; exit 1; }
+else
+  echo "(Skipping the page check. Turn it on once with: cd tests && npm install)"
+fi
+
 APP="FileUniverse.app"
 echo "Building ${APP}..."
 rm -rf "${APP}"

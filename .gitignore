@@ -4,3 +4,4 @@ windows/node_modules/
 windows/dist/
 *.zip
 .DS_Store
+tests/node_modules/

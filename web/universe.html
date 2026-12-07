@@ -121,7 +121,7 @@
 <link rel="stylesheet" href="desktop.css">
 </head>
 <body class="idle">
-<div id="labels"></div>
+<div id="labels" aria-hidden="true"></div>
 <div id="reticle"><i></i><i></i><i></i><i></i></div>
 <div class="hud">
   <div id="timeBlock"><time id="clock" title="Clock appearance" role="button" tabindex="0"></time><div id="greeting"></div></div>
@@ -129,10 +129,12 @@
 
 </div>
 <div id="search" class="glass"><button id="searchButton" title="Search files and apps (/)" aria-label="Search files and apps"><i></i></button><input id="q" aria-label="Search files and apps" placeholder="Search files and apps" autocomplete="off" spellcheck="false"><span class="hint" id="qhint">/</span><div id="results"></div></div>
-<div id="panel" class="glass hidden"><div class="ph"><div class="pk" id="pk"></div><div class="pt" id="pt"></div><div class="ps" id="ps"></div></div><div id="actions"><button data-action="open">Open</button><button data-action="wh">Pin</button><button data-action="storage">Storage</button><button data-action="copy">Copy path</button><button data-action="rename">Rename</button><button data-action="move">Move…</button></div><label id="sortLabel">Sort by <select id="sort"><option value="name">Name</option><option value="size">Size</option><option value="date">Modified</option></select></label><div id="plist"></div></div>
+<div id="panel" class="glass hidden" role="region" aria-label="Folder contents"><div class="ph"><div class="pk" id="pk"></div><div class="pt" id="pt"></div><div class="ps" id="ps"></div></div><div id="actions"><button data-action="open">Open</button><button data-action="wh">Pin</button><button data-action="storage">Storage</button><button data-action="list" aria-pressed="false" title="Show as a list with columns">List</button><button data-action="trash" title="Move to Trash (⌘⌫)">Trash</button><button data-action="more" title="More actions" aria-label="More actions">⋯</button></div><label id="sortLabel">Sort by <select id="sort"><option value="name">Name</option><option value="size">Size</option><option value="date">Modified</option><option value="kind">Kind</option></select></label><div id="lhead" role="row"><button data-sort="name">Name</button><button data-sort="date">Modified</button><button data-sort="size">Size</button><button data-sort="kind">Kind</button></div><div id="plist" role="listbox" aria-label="Items" aria-multiselectable="true"></div></div>
 <div id="menu" class="glass"></div>
 <div id="card" class="glass"></div>
-<div id="toast" class="glass"></div>
+<div id="toast" class="glass" role="status" aria-live="polite"></div>
+<div id="sr" class="sr" aria-live="polite"></div>
+<nav id="mirror" class="sr" aria-label="Files here"></nav>
 <div id="dock"></div>
 <dialog id="appearance" aria-labelledby="appearanceTitle"><h2 id="appearanceTitle">Clock appearance</h2>
 <div id="typePreview"><time></time><p></p></div>
@@ -148,7 +150,7 @@
 <label>Shortcut<select name="slot"></select></label></section>
 <footer><button name="remove" type="button">Remove</button><button name="cancel" type="button">Cancel</button><button name="save" type="submit">Save</button></footer>
 </form></dialog>
-<dialog id="renameDialog"><form method="dialog"><label for="newName">Rename item</label><input id="newName" required autocomplete="off"><div><button value="cancel" formnovalidate>Cancel</button><button value="rename">Rename</button></div></form></dialog>
+<dialog id="renameDialog"><form method="dialog"><label for="newName" id="renameLabel">Rename item</label><input id="newName" required autocomplete="off"><div><button value="cancel" formnovalidate>Cancel</button><button value="rename" id="renameGo">Rename</button></div></form></dialog>
 <div id="fade"></div>
 <div id="flash"></div>
 <div id="loading">Charting your universe</div>
@@ -173,6 +175,7 @@ const KINDS = {
   code:   { type: 5, label: 'Crystal world', what: 'Code',         dot: '#b07bff', ext: 'py js ts tsx jsx swift java c h cpp hpp cs go rs rb php html css scss json yml yaml ipynb sh sql kt m r lua' },
   video:  { type: 6, label: 'Nebula giant',  what: 'Video',        dot: '#ff7fc8', ext: 'mp4 mov m4v avi mkv webm' },
   audio:  { type: 7, label: 'Golden giant',  what: 'Audio',        dot: '#f3c35b', ext: 'mp3 wav m4a aac flac aiff ogg' },
+  app:    { type: 3, label: 'Forge world',   what: 'App',          dot: '#ffb070', ext: 'app exe lnk' },
   other:  { type: 8, label: 'Rock moon',     what: 'File',         dot: '#9a9aa6', ext: '' },
 };
 const EXT_KIND = {};
@@ -184,9 +187,15 @@ const kindOf = b => EXT_KIND[extOf(b.name)] || 'other';
    Bridge to the Mac app
    ================================================================ */
 const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.universe;
-const send = (action, b) => bridge ? bridge.postMessage({ action, id: b.id }) : toast(`${action} · ${b.name}  (preview)`);
+const post = (action, extra = {}) => { if (!bridge) return false; bridge.postMessage({ action, revision: scanRevision, ...extra }); return true; };
+const send = (action, b) => post(action, { id: b.id }) || toast(`${action} · ${b.name}  (preview)`);
 let toastT;
-function toast(msg, ms = 1800) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
+function toast(msg, ms = 1800, action) {
+  const t = document.getElementById('toast'); t.textContent = msg;
+  if (action) { const btn = document.createElement('button'); btn.textContent = action.label; btn.onclick = () => { t.classList.remove('on'); action.fn(); }; t.append(btn); }
+  t.classList.toggle('act', !!action); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on', 'act'), ms);
+}
+const announce = msg => { const r = document.getElementById('sr'); r.textContent = ''; setTimeout(() => { r.textContent = msg; }, 30); };   // for screen readers
 // the app tells us how a refresh went, so it never looks like nothing happened
 window.scanStatus = (state) => {
   if (state === 'scanning') toast('Rescanning your files…', 60000);
@@ -1032,12 +1041,15 @@ function build(data) {
     const b = { id: i, name: N[i], dir: !!D[i], size: S[i] || 0, modified: data.modified?.[i] || 0, parent: par, depth: par ? par.depth + 1 : 0, count: 0, kids: [],
       h, R: mulberry(h), kind: 'planet', radius: 1, x: 0, y: 0, z: 0, fr: -1, fixed: false,
       orbitR: 0, omega: 0, phase: 0, ux: 1, uy: 0, uz: 0, vx: 0, vy: 0, vz: 1, tx: 0, ty: 0, tz: 0, tw: 1, spin: 0, spinPhase: 0,
-      bytes: D[i] ? 0 : (S[i] || 0), extent: 0, belt: false, light: null, sys: null, galaxy: null, universe: null, ptype: 8, idx: -1, mesh: null };
+      bytes: D[i] ? 0 : (S[i] || 0), extent: 0, belt: false, light: null, sys: null, galaxy: null, universe: null, ptype: 8, idx: -1, mesh: null, partial: false, system: false };
     b.seed = b.R(); b.phase = b.R() * TAU; b.spinPhase = b.R() * TAU;
     bodies[i] = b;
     if (par) par.kids.push(b);
   }
   for (let i = n - 1; i > 0; i--) { const b = bodies[i]; if (b.parent) { b.parent.count += b.count + 1; b.parent.bytes += b.bytes; } }
+  for (const id of data.partial || []) if (bodies[id]) bodies[id].partial = true;   // folders the app hasn't loaded yet
+  const mark = b => { b.system = true; b.kids.forEach(mark); };
+  for (const id of data.system || []) if (bodies[id]) mark(bodies[id]);            // Applications: open them, don't change them
 
   for (const b of bodies) {
     if (!b.parent) { b.kind = 'home'; b.fixed = true; }
@@ -1428,7 +1440,7 @@ function addHaze(parent, U) {
 }
 
 let homeGlow = null;
-const bang = { t: 0, start: 0, dur: 1800, running: false, tb: -1, implode: 0 };   // t: 0 = everything still inside Sripapa, 1 = spread out
+const bang = { t: 0, start: 0, dur: 1800, running: false, tb: -1, implode: 0 };   // t: 0 = everything still inside your home star, 1 = spread out
 const IMPLODE = 0.35;   // seconds everything rushes inwards before it bursts
 const awaitingHomeClick = () => bang.t === 0 && !bang.running;
 const bangE = () => { const k = THREE.MathUtils.clamp(bang.t, 0, 1); return 1 - Math.pow(1 - k, 3); };   // space keeps expanding, slowing as it settles
@@ -1481,6 +1493,12 @@ function placeUniverses() {
   }
 }
 function unlockBeginning() { portalGroup.visible = true; controls.enabled = true; controls.enablePan = true; controls.maxDistance = 3e7; }
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function skipBang() {   // Reduce Motion: straight to the finished multiverse
+  unlockBeginning(); bang.running = false; bang.t = 1; placeUniverses();
+  const d = multiR * 1.8; controls.target.set(0, 0, 0); camera.position.set(d * 0.5, d * 0.42, d * 0.75); camera.lookAt(controls.target);
+  focus = null; focusMode = null; setWhere(null); lastSlow = 0;
+}
 function startBang() {
   if (bang.running || bang.t >= 1) return;
   unlockBeginning();
@@ -1497,7 +1515,7 @@ function tickBang(now) {
   if (bang.tb > (bang.endAt ?? BANG_END)) { bang.running = false; bang.t = 1; }
 }
 
-// The Big Bang: everything swirls into Sripapa, collapses, then bursts out in a flash with a shockwave of hot matter
+// The Big Bang: everything swirls into your home star, collapses, then bursts out in a flash with a shockwave of hot matter
 const bangFX = (() => {
   const N = 60000, P = new Float32Array(N * 3), A = new Float32Array(N * 4), R = mulberry(9001), v = new V3();
   const DEST = new Float32Array(N * 3), COL = new Float32Array(N * 3).fill(1), TS = new Float32Array(N).fill(99);
@@ -1579,10 +1597,12 @@ const bangFX = (() => {
   });
   const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), shellMat); shell.frustumCulled = false; shell.visible = false; scene.add(shell);
   const flash = document.getElementById('flash');
-  let spin = 0, flashOn = false;
+  let spin = 0, flashOn = false, freed = true;
   function update(dt) {   // returns extra glow for the bloom
     const show = !!home && view.mode === 'multi' && (bang.t < 1 || bang.running);
     pts.visible = show; shell.visible = show && bang.running && bang.tb > 0;
+    if (!show && !freed) { geo.dispose(); freed = true; }   // 60,000 particles we won't need until Back to Beginning
+    if (show) freed = false;
     if (!show) { if (flashOn) { flash.style.opacity = 0; flashOn = false; } if (homeGlow) homeGlow.scale.setScalar(0.03); return 0; }
     const tb = bang.running ? bang.tb : -1, imp = bang.running ? bang.implode : 0;
     spin += dt * (0.25 + 14 * imp * imp * imp);
@@ -1969,8 +1989,9 @@ function shipStep() {
 
 const fading = () => false;   // no cuts: entering and leaving universes is one continuous zoom
 
+let modeSince = 0, multiFreed = false;
 function setMode(mode, U) {
-  view.mode = mode; view.U = mode === 'uni' ? U : null;
+  view.mode = mode; view.U = mode === 'uni' ? U : null; modeSince = performance.now(); multiFreed = false;
   activate(null);
   for (const g of sunPool) { g.userData.body = null; g.visible = false; }
   for (const w of worldSet) { w.idx = -1; w.mesh = null; }
@@ -2024,7 +2045,7 @@ function tour(now) {
   }
   if (now-lastInput < IDLE_MS || pointerDown || bang.running || document.querySelector('dialog[open], #menu.on') || qEl.matches(':focus')) return;
   if (!touring) { touring = true; nextVisit = now; document.body.classList.add('idle'); }
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (onBattery || reduceMotion()) return;   // drifting around only while plugged in
   controls.autoRotate = !fly;
   if (now < nextVisit || fly) return;
   const destinations = [universes, galaxies, allSuns, focus?.kids || [], home.kids];
@@ -2152,7 +2173,8 @@ function showCard(hit) {
 const el = renderer.domElement;
 let downAt = null, needPick = false, emptyClickT = null;
 function clickTarget(b, mode) {
-  if (awaitingHomeClick() && b === home) return startBang();
+  if (awaitingHomeClick() && b === home) return reduceMotion() ? skipBang() : startBang();
+  if (selection.size) clearSelection();
   if (bang.running) { if (bang.tb < 0.8) return; navigateTo(null); }
   if (mode === 'neb') {
     storageFolder = b;
@@ -2178,6 +2200,7 @@ el.addEventListener('pointerup', e => {
   const ok = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 5 && performance.now() - downAt.t < 450; downAt = null;
   if (!ok || fading()) return;
   const hit = pickAt(e.clientX, e.clientY);
+  if (hit && (e.metaKey || e.ctrlKey) && !awaitingHomeClick() && !bang.running && hit.mode !== 'wh' && bodies[hit.b.id] === hit.b) return toggleSelect(hit.b);
   if (hit) return clickTarget(hit.b, hit.mode);
   clearTimeout(emptyClickT); emptyClickT = setTimeout(zoomOut, 280);   // wait a moment in case it's a double-click
 });
@@ -2242,56 +2265,117 @@ const FM = HOST && HOST.platform === 'win' ? 'File Explorer' : 'Finder';
 function openItem(b) { remember(b); if (b.app) { bridge?.postMessage({action:'launchApp', key:b.key}); return; } send('open', b); toast(b.dir ? `Opening ${b.name} in ${FM}` : `Opening ${b.name}`); }
 const menuEl = document.getElementById('menu');
 function hideMenu() { menuEl.classList.remove('on'); }
+const changeable = b => !!(b && b.parent && !b.system && !b.app && bodies[b.id] === b);
+const folderOf = b => b ? (b.dir ? b : b.parent) : containerOf();
 function showMenu(b, x, y) {
-  const items = b?.app ? [['open','Launch'],['editor',isWormhole(b) ? 'Edit wormhole…' : 'New wormhole…']] : b ? [
+  const many = b && selection.size > 1 && selection.has(b) ? targets() : null;
+  let items;
+  if (b?.app) items = [['open', 'Launch'], ['editor', isWormhole(b) ? 'Edit wormhole…' : 'New wormhole…']];
+  else if (many) items = [['open', `Open ${many.length} items`], ['quicklook', 'Quick Look'],
+    ...(many.every(changeable) ? [['move', 'Move to…'], ['duplicate', 'Duplicate'], ['copyFiles', 'Copy'], ['trash', 'Move to Trash']] : [['copyFiles', 'Copy']]),
+    ['reveal', `Show in ${FM}`], ['copy', 'Copy paths']];
+  else if (b) items = [
     ['fly', b.dir ? 'Go inside' : 'Fly to it'],
     ['open', b.dir ? `Open in ${FM}` : 'Open'],
-    ...(b.parent ? [['rename','Rename…'],['move','Move…']] : []),
-    ['reveal', 'Show in enclosing folder'],
+    ['quicklook', 'Quick Look'],
+    ...(changeable(b) ? [['rename', 'Rename…'], ['move', 'Move to…'], ['duplicate', 'Duplicate']] : []),
+    ['copyFiles', 'Copy'],
+    ...(b.dir && !b.system ? [['paste', `Paste into ${b.name}`], ['newFolder', 'New folder inside…']] : []),
+    ...(changeable(b) ? [['trash', 'Move to Trash']] : []),
+    ['reveal', `Show in ${FM}`],
     ['copy', 'Copy path'],
     ['editor', isWormhole(b) ? 'Edit wormhole…' : 'New wormhole…'],
-  ] : [['root', 'Back to Beginning'], ['up', 'Up one level']];
-  menuEl.innerHTML = (b ? `<div class="mh">${esc(relOf(b))}</div>` : '') + items.map(([a, t]) => `<div class="mi" data-a="${a}">${t}</div>`).join('');
-  menuEl._b = b; showCard(null);
-  menuEl.style.left = Math.min(x, innerWidth - 220) + 'px'; menuEl.style.top = Math.min(y, innerHeight - 180) + 'px';
+  ];
+  else { const c = containerOf() || home; items = [['root', 'Back to Beginning'], ['up', 'Up one level'], ...(c && !c.system ? [['newFolder', 'New folder here…'], ['paste', 'Paste here']] : []), ['undo', 'Undo']]; }
+  const head = many ? `${many.length} items selected` : b ? relOf(b) : '';
+  menuEl.innerHTML = (head ? `<div class="mh">${esc(head)}</div>` : '') + items.map(([a, t]) => `<div class="mi" role="menuitem" data-a="${a}">${esc(t)}</div>`).join('');
+  menuEl._b = b; menuEl._list = many || [b || containerOf() || home]; showCard(null);
+  menuEl.style.left = Math.max(8, Math.min(x, innerWidth - 230)) + 'px'; menuEl.style.top = Math.max(8, Math.min(y, innerHeight - 40 - items.length * 29)) + 'px';
   menuEl.classList.add('on');
 }
 menuEl.addEventListener('click', e => {
   const a = e.target.closest('.mi'); if (!a) return;
-  const b = menuEl._b, act = a.dataset.a; hideMenu();
+  const b = menuEl._b, list = menuEl._list, act = a.dataset.a; hideMenu();
   if (act === 'root') return goRoot();
   if (act === 'up') return zoomOut();
-  if (act === 'rename' || act === 'move') return fileAction(act,b);
   if (act === 'fly') return navigateTo(b, navMode(b));
-  if (act === 'open') return openItem(b);
-  if (act === 'reveal') return send('reveal', b);
-  if (act === 'copy') { send('copy', b); toast('Path copied'); }
-  if (act === 'editor') editWormhole(b);
+  if (act === 'editor') return editWormhole(b);
+  fileAction(act, list);
 });
 addEventListener('pointerdown', e => { if (!menuEl.contains(e.target)) hideMenu(); });
 
 /* ---------- keyboard ---------- */
 const keys = new Set();
 const typing = () => !!document.activeElement?.matches('input, select, dialog *');
+// ⌘⌫ Trash · ⌘D duplicate · ⌘C/⌘V copy and paste files · ⇧⌘N new folder · ⌘Z undo · ⌘O open · ⌘A select all
+// arrows move between neighbours (← → siblings, ↑ out, ↓ in) · Enter goes there · Space Quick Look · Esc back out
+const kbTargets = () => selection.size ? targets() : kb && bodies[kb.id] === kb ? [kb] : targets();
 addEventListener('keydown', e => {
   if (typing()) return;
-  const k = e.key;
-  if (k === '/' || ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'f')) { e.preventDefault(); return focusSearch(); }
-  if (k === 'Escape') return zoomOut();
-  if (k.toLowerCase() === 'h' && !e.metaKey) return goRoot();
-  if (/^[1-9]$/.test(k) && !e.metaKey && !e.ctrlKey) { const b = whAt(+k - 1); if (b) return warpTo(b); }
-  keys.add(k.toLowerCase());
+  const k = e.key, lk = k.toLowerCase(), cmd = e.metaKey || e.ctrlKey;
+  if (k === '/' || (cmd && lk === 'f')) { e.preventDefault(); return focusSearch(); }
+  if (awaitingHomeClick() || bang.running) { if ((k === 'Enter' || k === ' ') && awaitingHomeClick()) { e.preventDefault(); clickTarget(home); } return; }
+  if (cmd) {
+    if (lk === 'n' && e.shiftKey) { e.preventDefault(); return fileAction('newFolder', kbTargets()); }
+    if (lk === 'a') {
+      e.preventDefault(); const c = containerOf(); if (!c) return;
+      selection.clear(); c.kids.forEach(x => selection.add(x)); renderPanel(); markPanelFocus(); return announce(`${selection.size} selected`);
+    }
+    const a = { backspace: 'trash', delete: 'trash', d: 'duplicate', c: 'copyFiles', v: 'paste', z: 'undo', o: 'open', arrowdown: 'open', r: null }[lk];
+    if (a) { e.preventDefault(); fileAction(a, kbTargets()); }
+    return;
+  }
+  if (k === 'Escape') { if (selection.size) return clearSelection(); kb = null; return zoomOut(); }
+  if (k === ' ') { e.preventDefault(); return fileAction('quicklook', kbTargets()); }
+  if (k.startsWith('Arrow')) { e.preventDefault(); return kbMove(k); }
+  if (k === 'Enter') { e.preventDefault(); return kbEnter(); }
+  if (lk === 'h') return goRoot();
+  if (/^[1-9]$/.test(k)) { const b = whAt(+k - 1); if (b) return warpTo(b); }
+  keys.add(lk);
 });
+// the keyboard cursor: where the arrow keys are pointing (spoken to screen readers too)
+function kbMove(k) {
+  input();
+  let cur = kb && bodies[kb.id] === kb ? kb : null;
+  if (!cur) { const c = containerOf() || home; return kbSet(focus && focus !== c ? focus : (sortedKids(c)[0] || c)); }
+  if (k === 'ArrowLeft' || k === 'ArrowRight') {
+    const sib = cur.parent ? sortedKids(cur.parent) : [cur], i = sib.indexOf(cur);
+    cur = sib[(i + (k === 'ArrowRight' ? 1 : -1) + sib.length) % sib.length];
+  } else if (k === 'ArrowUp') {
+    if (!cur.parent) return announce(`${cur.name}. This is the top.`);
+    cur = cur.parent;
+  } else {
+    const first = cur.dir && sortedKids(cur)[0];
+    if (!first) return announce(cur.dir ? (cur.partial ? 'Not loaded yet. Press Enter to go there and load it.' : 'Empty folder.') : 'A file has nothing inside. Press Command-O to open it.');
+    cur = first;
+  }
+  kbSet(cur);
+}
+function kbSet(b) {
+  kb = b; const mode = defaultMode(b); setHover(b, mode);
+  const sib = b.parent ? sortedKids(b.parent) : [b], d = describe(b, mode);
+  announce(`${b.name}. ${d.k}. ${sib.indexOf(b) + 1} of ${sib.length}.`);
+  markPanelFocus(); plist.querySelector('.row.kb')?.scrollIntoView({ block: 'nearest' });
+  const s = screenOf(b, labelRad(b, mode), mode);
+  if (s && s.x > 0 && s.y > 0 && s.x < innerWidth && s.y < innerHeight) { mouseXY.x = s.x; mouseXY.y = s.y; showCard({ b, mode }); } else showCard(null);
+}
+function kbEnter() {
+  const b = kb && bodies[kb.id] === kb ? kb : null;
+  if (!b) return kbMove('ArrowDown');
+  if (b.app) return openItem(b);
+  announce(`Going to ${b.name}`);
+  navigateTo(b, b === home ? 'root' : navMode(b));
+}
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 function keyFly(dt) {
   if (awaitingHomeClick() || !keys.size || fly || typing()) return;
   const f = new V3(); camera.getWorldDirection(f);
   const r = new V3().crossVectors(f, camera.up).normalize(), mv = new V3();
-  if (keys.has('w') || keys.has('arrowup')) mv.add(f);
-  if (keys.has('s') || keys.has('arrowdown')) mv.sub(f);
-  if (keys.has('d') || keys.has('arrowright')) mv.add(r);
-  if (keys.has('a') || keys.has('arrowleft')) mv.sub(r);
+  if (keys.has('w')) mv.add(f);
+  if (keys.has('s')) mv.sub(f);
+  if (keys.has('d')) mv.add(r);
+  if (keys.has('a')) mv.sub(r);
   if (keys.has('e')) mv.add(camera.up);
   if (keys.has('q')) mv.sub(camera.up);
   if (!mv.lengthSq()) return;
@@ -2320,6 +2404,7 @@ function runSearch() {
     out.push([(at === 0 ? 0 : 1) + (n === q ? -1 : 0) + (b.dir ? 0 : 0.3) + b.depth * 0.02 + n.length * 0.002, b]);
   }
   for (const a of apps) {
+    if (appNames.has(a.name.toLowerCase() + '.app')) continue;   // already a planet in the Applications universe
     const at = a.name.toLowerCase().indexOf(q);
     if (at >= 0) out.push([at === 0 ? -0.5 : 1.2, a]);
   }
@@ -2370,44 +2455,147 @@ function containerOf() {
   if (focus) return focus.dir ? focus : focus.parent;
   return view.mode === 'uni' ? view.U : home;
 }
+// what you've picked with ⌘-click or ⇧-click; actions apply to all of it (or to what you're looking at)
+const selection = new Set();
+let selAnchor = null, panelItems = [], listMode = readStore('listMode', false), sortDir = 1, kb = null, expected = null;
+function targets() { const t = [...selection].filter(b => bodies[b.id] === b); return t.length ? t : [focus || containerOf()].filter(Boolean); }
+function clearSelection() { if (!selection.size) return; selection.clear(); renderPanel(); markPanelFocus(); }
+function toggleSelect(b) {
+  input();
+  if (!selection.size && focus && focus !== b && focus.parent === b.parent) selection.add(focus);   // like Finder: add to what's already selected
+  if (selection.has(b)) selection.delete(b); else selection.add(b);
+  selAnchor = b; renderPanel(); markPanelFocus(); announce(`${selection.size} selected`);
+}
+function rangeSelect(b) {
+  const i = panelItems.indexOf(selAnchor), j = panelItems.indexOf(b);
+  if (i < 0 || j < 0) return toggleSelect(b);
+  for (let k = Math.min(i, j); k <= Math.max(i, j); k++) selection.add(panelItems[k]);   // like Finder: adds the run to what's picked
+  renderPanel(); markPanelFocus(); announce(`${selection.size} selected`);
+}
+const kindName = b => b.dir ? (b.partial ? 'Folder' : KIND_NAME[b.kind] || 'Folder') : KINDS[kindOf(b)].what;
+function sortedKids(c) {
+  const order = document.getElementById('sort').value, d = sortDir;
+  return c.kids.slice().sort((a, b) => (order === 'name' ? Number(b.dir) - Number(a.dir) : 0)
+    || d * (order === 'size' ? b.bytes - a.bytes : order === 'date' ? b.modified - a.modified : order === 'kind' ? kindName(a).localeCompare(kindName(b)) : 0)
+    || d * a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
 function renderPanel(force) {
   const c = containerOf();
-  if (!c) { panelEl.classList.add('hidden'); panelFor = null; return; }
-  panelEl.classList.remove('hidden');
+  if (!c) { panelEl.classList.add('hidden'); panelFor = null; renderMirror(null); return; }
+  panelEl.classList.remove('hidden'); panelEl.classList.toggle('list', !!listMode);
   const selected = focus || c;
   if (storageFolder !== selected) storageFolder = null;
   if (panelFor !== c) visibleRows = 400;
   const nebula = selected.universe?.nebulae?.find(n => n.for === selected);
-  const storage = !!storageFolder;
-  document.getElementById('pt').textContent = selected.name;
-  document.getElementById('pk').textContent = storage ? (nebula ? NEB_NAMES[nebula.kind] : 'Storage') : selected.dir ? 'Folder' : KINDS[kindOf(selected)].what;
-  document.getElementById('ps').textContent = (selected.dir ? selected.kids.length.toLocaleString() + ' items · ' : '') + fmtBytes(selected.bytes) + (storage && nebula ? ' · ' + (nebula.share*100).toFixed(1) + '% of ' + selected.universe.name + ' scanned' : '');
+  const storage = !!storageFolder, picked = [...selection].filter(b => bodies[b.id] === b);
+  document.getElementById('pt').textContent = picked.length > 1 ? `${picked.length} items` : selected.name;
+  document.getElementById('pk').textContent = picked.length > 1 ? 'Selected' : storage ? (nebula ? NEB_NAMES[nebula.kind] : 'Storage') : selected.system ? (selected.dir ? 'Applications' : 'App') : selected.dir ? 'Folder' : KINDS[kindOf(selected)].what;
+  document.getElementById('ps').textContent = picked.length > 1 ? fmtBytes(picked.reduce((t, b) => t + b.bytes, 0)) + ' · ⌘-click to add or remove'
+    : (selected.dir ? (selected.partial ? 'Not loaded yet · ' : selected.kids.length.toLocaleString() + ' items · ') : '') + fmtBytes(selected.bytes) + (storage && nebula ? ' · ' + (nebula.share*100).toFixed(1) + '% of ' + selected.universe.name + ' scanned' : '');
+  const acting = targets();
   for (const btn of document.querySelectorAll('#actions button')) {
-    if (btn.dataset.action === 'storage') { btn.hidden = !selected.dir; btn.setAttribute('aria-pressed', String(storage)); }
-    btn.disabled = !selected.parent && ['rename','move'].includes(btn.dataset.action);
-    if (btn.dataset.action === 'wh') btn.textContent = isWormhole(selected) ? 'Unpin' : 'Pin';
+    const a = btn.dataset.action;
+    if (a === 'storage') { btn.hidden = !selected.dir || picked.length > 1; btn.setAttribute('aria-pressed', String(storage)); }
+    if (a === 'list') btn.setAttribute('aria-pressed', String(!!listMode));
+    if (a === 'trash') btn.disabled = !acting.every(changeable);
+    if (a === 'wh') { btn.textContent = isWormhole(selected) ? 'Unpin' : 'Pin'; btn.hidden = picked.length > 1; }
   }
   if (c === panelFor && !force) { markPanelFocus(); return; }
   panelFor = c;
   const order = document.getElementById('sort').value;
-  const all = c.kids.slice().sort((a,b) => (order === 'name' ? Number(b.dir)-Number(a.dir) : 0)
-    || (order === 'size' ? b.bytes-a.bytes : order === 'date' ? b.modified-a.modified : 0)
-    || a.name.localeCompare(b.name, undefined, {numeric:true}));
+  for (const h of document.querySelectorAll('#lhead button')) { h.classList.toggle('on', h.dataset.sort === order); h.classList.toggle('up', sortDir < 0); }
+  const all = sortedKids(c); panelItems = all;
   const CAP = visibleRows;
-  let html = c.parent ? `<div class="row up" data-id="${c.parent.id}"><span class="nm">‹ ${esc(c.parent.name)}</span></div>` : '';
-  html += all.slice(0, CAP).map(b => `<div class="row" data-id="${b.id}"><i class="${b.dir ? 'dir' : ''}" style="background:${colorOf(b)}"></i><span class="nm">${esc(b.name)}</span><span class="mt">${order === 'date' && b.modified ? new Date(b.modified * 1000).toLocaleDateString() : order === 'size' || !b.dir ? fmtBytes(b.bytes) : b.count.toLocaleString() + ' items'}</span>${storage && c.bytes ? '<span class="usage" style="width:'+ (100*b.bytes/c.bytes).toFixed(2) +'%"></span>' : ''}</div>`).join('');
+  let html = c.parent ? `<div class="row up" role="option" data-id="${c.parent.id}"><span class="nm">‹ ${esc(c.parent.name)}</span></div>` : '';
+  html += all.slice(0, CAP).map(b => `<div class="row" role="option" data-id="${b.id}" draggable="${changeable(b)}"><i class="${b.dir ? 'dir' : ''}" style="background:${colorOf(b)}"></i><span class="nm">${esc(b.name)}</span>`
+    + `<span class="mt">${order === 'date' && b.modified ? new Date(b.modified * 1000).toLocaleDateString() : order === 'size' || !b.dir ? fmtBytes(b.bytes) : b.partial ? 'not loaded' : b.count.toLocaleString() + ' items'}</span>`
+    + `<span class="c-date">${b.modified ? new Date(b.modified * 1000).toLocaleDateString() : '—'}</span><span class="c-size">${b.dir && b.partial ? '—' : fmtBytes(b.bytes)}</span><span class="c-kind">${esc(kindName(b))}</span>`
+    + `${storage && c.bytes ? '<span class="usage" style="width:'+ (100*b.bytes/c.bytes).toFixed(2) +'%"></span>' : ''}</div>`).join('');
   if (all.length > CAP) html += `<button class="more" id="moreItems">Show more (${(all.length - CAP).toLocaleString()})</button>`;
-  if (!all.length) html += `<div class="more">This folder is empty.</div>`;
+  if (!all.length) html += `<div class="more">${c.partial ? (bridge ? 'Loading what’s inside…' : 'Not loaded.') : 'This folder is empty.'}</div>`;
   plist.innerHTML = html; plist.scrollTop = 0;
-  markPanelFocus();
+  markPanelFocus(); renderMirror(c, all);
 }
-function markPanelFocus() { plist.querySelectorAll('.row').forEach(r => r.classList.toggle('sel', focus && +r.dataset.id === focus.id && !r.classList.contains('up'))); }
+function markPanelFocus() {
+  for (const r of plist.querySelectorAll('.row')) {
+    if (r.classList.contains('up')) continue;
+    const b = bodies[+r.dataset.id], on = !!focus && b === focus;
+    r.classList.toggle('sel', on); r.classList.toggle('picked', selection.has(b)); r.classList.toggle('kb', kb === b);
+    r.setAttribute('aria-selected', String(on || selection.has(b)));
+  }
+}
+// the same list, for screen readers: always there, even while the panel is hidden
+const mirror = document.getElementById('mirror');
+function renderMirror(c, all) {
+  if (!c) { mirror.innerHTML = ''; return; }
+  mirror.innerHTML = `<h2>${esc(c.name)}, ${all.length} items</h2>` + (c.parent ? `<button tabindex="-1" data-id="${c.parent.id}">Up to ${esc(c.parent.name)}</button>` : '')
+    + '<ul>' + all.slice(0, 400).map(b => `<li><button tabindex="-1" data-id="${b.id}">${esc(b.name)}, ${esc(kindName(b))}, ${b.dir ? (b.partial ? 'not loaded' : b.count + ' items') : fmtBytes(b.size)}</button></li>`).join('') + '</ul>';
+}
+mirror.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; const b = bodies[+t.dataset.id]; if (b) navigateTo(b, b === home ? 'root' : navMode(b)); });
 plist.addEventListener('click', e => {
   if (e.target.id === 'moreItems') {
     const top = plist.scrollTop;
     visibleRows += 400; renderPanel(true); plist.scrollTop = top; return;
   }
-  const r = e.target.closest('.row'); if (!r) return; input(); const b = bodies[+r.dataset.id]; navigateTo(b, r.classList.contains('up') ? (b === home ? 'root' : navMode(b)) : navMode(b)); });
+  const r = e.target.closest('.row'); if (!r) return; input(); const b = bodies[+r.dataset.id], up = r.classList.contains('up');
+  if (!up && (e.metaKey || e.ctrlKey)) return toggleSelect(b);
+  if (!up && e.shiftKey) return rangeSelect(b);
+  selection.clear(); selAnchor = b; kb = null;
+  navigateTo(b, up ? (b === home ? 'root' : navMode(b)) : navMode(b));
+});
+document.getElementById('lhead').addEventListener('click', e => {
+  const k = e.target.dataset?.sort; if (!k) return;
+  const sel = document.getElementById('sort');
+  if (sel.value === k) sortDir = -sortDir; else { sel.value = k; sortDir = 1; }
+  renderPanel(true);
+});
+
+/* ---------- drag and drop: rows onto planets, stars and folders (and files from other apps) ---------- */
+let dragIds = null, dropRow = null;
+plist.addEventListener('dragstart', e => {
+  const r = e.target.closest('.row'); if (!r || r.classList.contains('up')) return;
+  const b = bodies[+r.dataset.id], list = selection.has(b) ? targets() : [b];
+  if (!list.every(changeable)) { e.preventDefault(); return; }
+  dragIds = list.map(x => x.id);
+  e.dataTransfer.setData('text/plain', list.map(x => x.name).join('\n'));
+  e.dataTransfer.effectAllowed = 'copyMove';
+});
+addEventListener('dragend', () => { dragIds = null; dropMark(null); });
+function dropTarget(x, y, over) {
+  const row = over?.closest?.('#plist .row');
+  if (row) { const b = bodies[+row.dataset.id]; return b && b.dir && !b.system ? b : null; }
+  if (over && (panelEl.contains(over) || document.getElementById('search').contains(over))) return null;
+  const hit = pickAt(x, y), b = hit && hit.mode !== 'wh' ? (hit.b.dir ? hit.b : hit.b.parent) : containerOf();
+  return b && !b.system && !b.app && bodies[b.id] === b ? b : null;
+}
+function dropMark(b, over, x, y, copy) {
+  dropRow?.classList.remove('dropping'); dropRow = null;
+  if (!b) { setHover(null); showCard(null); return; }
+  const row = over?.closest?.('#plist .row');
+  if (row) { row.classList.add('dropping'); dropRow = row; showCard(null); return; }
+  setHover(b, defaultMode(b));
+  card.innerHTML = `<div class="k">${copy ? 'Copy' : 'Move'} into</div><div class="n">${esc(b.name)}</div><div class="m">${esc(relOf(b))}</div>`;
+  card.style.left = Math.min(innerWidth - 370, x + 18) + 'px'; card.style.top = Math.min(innerHeight - 150, y + 18) + 'px'; card.classList.add('on');
+}
+document.addEventListener('dragover', e => {
+  const files = [...(e.dataTransfer?.types || [])].includes('Files');
+  if (!dragIds && !files) return;
+  const b = dropTarget(e.clientX, e.clientY, e.target);
+  dropMark(b, e.target, e.clientX, e.clientY, e.altKey);
+  if (b) { e.preventDefault(); e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move'; }
+});
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropMark(null); });
+document.addEventListener('drop', e => {
+  const b = dropTarget(e.clientX, e.clientY, e.target); dropMark(null);
+  if (!b) return;
+  e.preventDefault(); input();
+  if (dragIds) { if (!dragIds.includes(b.id)) post('drop', { ids: dragIds, to: b.id, copy: e.altKey }) || toast('File changes are available in the desktop app.'); dragIds = null; return; }
+  const paths = HOST?.pathsOf ? HOST.pathsOf([...(e.dataTransfer.files || [])]) : [];   // Windows: files dragged in from Explorer
+  if (paths.length) post('dropPaths', { paths, to: b.id, copy: e.altKey });
+});
+// the Mac app handles drags from Finder itself and asks us what's under the pointer
+window.dropHover = (x, y) => { if (x < 0) return dropMark(null); input(); const over = document.elementFromPoint(x, y); dropMark(dropTarget(x, y, over), over, x, y, false); };
+window.dropTargetAt = (x, y) => { const b = dropTarget(x, y, document.elementFromPoint(x, y)); dropMark(null); return b ? { id: b.id, revision: scanRevision } : null; };
 plist.addEventListener('dblclick', e => { const r = e.target.closest('.row'); if (!r || r.classList.contains('up')) return; openItem(bodies[+r.dataset.id]); });
 plist.addEventListener('contextmenu', e => { e.preventDefault(); const r = e.target.closest('.row'); if (r) showMenu((+r.dataset.id < 0 ? apps.find(a=>a.id === +r.dataset.id) : bodies[+r.dataset.id]), e.clientX, e.clientY); });
 plist.addEventListener('mouseover', e => { const r = e.target.closest('.row'); if (r && !r.classList.contains('up')) setHover(bodies[+r.dataset.id]); });
@@ -2491,8 +2679,17 @@ labelBox.addEventListener('mouseover', e => { const h = labelOf(e); if (h && h.b
 labelBox.addEventListener('mouseout', e => { if (labelOf(e)) needPick = true; });
 labelBox.addEventListener('wheel', e => { e.preventDefault(); el.dispatchEvent(new WheelEvent('wheel', e)); }, { passive: false });
 const whereEl = document.getElementById('where');
+const askedToLoad = new Set();
+function loadIfNeeded(b) {   // the app loads the top of your files first; deeper folders load as you get near them
+  if (!bridge || !b) return;
+  const want = [b, b.parent, ...(b.dir ? b.kids : [])].filter(x => x && x.dir && x.partial && !askedToLoad.has(relOf(x))).slice(0, 4);
+  if (!want.length) return;
+  want.forEach(x => askedToLoad.add(relOf(x)));
+  post('expand', { ids: want.map(x => x.id) });
+}
 function setWhere(b, mode) {
   const at = b || (view.mode === 'uni' ? view.U : home);
+  loadIfNeeded(at);
   const chain = at ? chainOf(at) : [];
   let what = '';
   if (b) what = b.kind === 'universe' ? (mode === 'center' ? 'loose files' : 'universe') : b.kind === 'galaxy' ? (mode === 'core' ? 'black hole' : 'galaxy')
@@ -2695,6 +2892,10 @@ function warpTo(b, mode) {
   if (!b) return;
   input(); hideMenu(); showCard(null);
   if (b.app) return openItem(b);
+  if (reduceMotion()) {   // Reduce Motion: no tunnel, you're just there
+    if (bang.t < 1 || bang.running) { unlockBeginning(); bang.running = false; bang.t = 1; placeUniverses(); }
+    fly = null; controls.enabled = true; return jumpTo(b, mode ?? navMode(b));
+  }
   navigateTo(b, mode ?? navMode(b));
   // in through the sphere, down the tunnel, out the far side: long enough to see, quicker than flying the long way
   if (fly) {
@@ -2763,15 +2964,19 @@ function chooseActive() {
   activate(bm < 3.0 ? best : null);
 }
 function wantFps(now) {
-  if (fly || pointerDown || keys.size || now - lastInput < 2500 || fading()) return lowPower ? 30 : 60;
-  if (lowPower) return appActive ? 20 : 15;
-  return appActive ? 30 : 20;
+  if (fly || pointerDown || keys.size || now - lastInput < 2500 || bang.running || dragIds) return lowPower ? 30 : 60;
+  const still = !touring && now - lastInput > 30000;   // only slow orbits on screen
+  if (lowPower) return still ? 8 : appActive ? 20 : 15;
+  return appActive ? 30 : 24;
 }
 function frame() {
   if (paused) return;
   requestAnimationFrame(frame);
   const now = performance.now();
   if (now - lastRender < 1000 / wantFps(now) - 2) return;
+  // left alone for a few minutes: draw at a slightly lower resolution until you're back
+  const cap = lowPower ? 1 : now - lastInput > 180000 ? 1.5 : Infinity;
+  if (cap !== qualityDPR) qualityDPR = cap;
   const targetDPR = maxDPR();
   if (targetDPR !== renderer.getPixelRatio()) {
     renderer.setPixelRatio(targetDPR); composer.setPixelRatio(targetDPR);
@@ -2793,6 +2998,10 @@ function frame() {
     gasOp = 0.15 + 0.85 * near; cloudOp = 0.45 + 0.55 * near;
     hazeOp = view.mode === 'uni' ? THREE.MathUtils.smoothstep(camera.position.length() / view.U.uR, 0.55, 1.25) : 1;
     const flashGlow = bangFX.update(dt);
+    // inside one universe for a while: free the graphics memory of the multiverse (it reloads when you fly back out)
+    if (view.mode === 'uni' && !fly && !multiFreed && now - modeSince > 20000) {
+      multiFreed = true; multiGroup.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+    }
     if (!lowPower) bloom.strength = 0.14 + 0.24 * near + flashGlow;
     if (view.mode === 'uni') {
       const inside = insideGalaxy(), kk = Math.min(1, dt * 4);
@@ -2843,7 +3052,7 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 /* ================================================================
    API for the Mac / Windows app
    ================================================================ */
-let rootKey = '', scanRevision = 0, apps = [];
+let rootKey = '', scanRevision = 0, apps = [], appNames = new Set();
 let userName = '', pendingRename = null;
 function readStore(key, fallback) {
   try { return JSON.parse(localStorage.getItem('desktop.' + key)) ?? fallback; } catch { return fallback; }
@@ -2861,7 +3070,7 @@ function updateClock() {
   const clock = document.getElementById('clock');
   clock.textContent = now.toLocaleTimeString(undefined, {hour:'numeric', minute:'2-digit'});
   clock.title = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  document.getElementById('greeting').textContent = greeting + (userName ? ', ' + userName : '');
+  document.getElementById('greeting').textContent = greeting + (userName && !privacy ? ', ' + userName : '');
 }
 window.setDesktop = config => {
   userName = config.name || '';
@@ -2898,35 +3107,63 @@ document.getElementById('typeDone').onclick = () => appearance.close();
 document.getElementById('clock').onclick = window.clockAppearance;
 document.getElementById('clock').onkeydown = e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); window.clockAppearance(); } };
 updateClock(); setInterval(updateClock, 1000 * 15);
-window.actionMessage = message => toast(message, 3200);
-function fileAction(action, b) {
+window.actionMessage = message => {
+  if (/ · ⌘Z to undo$/.test(message)) toast(message.replace(/ · ⌘Z to undo$/, ''), 6000, { label: 'Undo', fn: () => post('undo') });
+  else toast(message, 3200);
+};
+window.expectItem = name => { if (expected) expected.name = name; };   // a new folder's final name
+function fileAction(action, list = targets()) {
+  list = (Array.isArray(list) ? list : [list]).filter(Boolean);
+  const b = list[0]; if (!b) return;
   if (action === 'storage') {
     storageFolder = storageFolder === b ? null : b;
-    document.getElementById('sort').value = storageFolder ? 'size' : 'name';
+    document.getElementById('sort').value = storageFolder ? 'size' : 'name'; sortDir = 1;
     return renderPanel(true);
   }
-  if (action === 'open') return openItem(b);
+  if (action === 'list') { listMode = !listMode; writeStore('listMode', listMode); return renderPanel(true); }
+  if (action === 'more') { const r = document.querySelector('#actions [data-action=more]').getBoundingClientRect(); return showMenu(selection.size > 1 ? targets()[0] : b, r.left - 160, r.bottom + 4); }
+  if (action === 'open') return list.forEach(openItem);
   if (action === 'wh') return toggleWormhole(b);
-  if (action === 'copy') return send('copy', b);
   if (!bridge) return toast('File changes are available in the desktop app.');
-  const message = {action, id:b.id, revision:scanRevision};
-  if (action === 'move') return bridge.postMessage(message);
-  pendingRename = message;
-  const field = document.getElementById('newName');
-  field.value = b.name;
-  document.getElementById('renameDialog').returnValue = '';
-  document.getElementById('renameDialog').showModal();
-  HOST?.keyboard(true); field.focus(); field.select();
+  if (action === 'undo') return post('undo');
+  const ids = list.filter(x => !x.app).map(x => x.id);
+  if (action === 'copy') { post('copy', { ids }); return toast(ids.length > 1 ? 'Paths copied' : 'Path copied'); }
+  if (action === 'quicklook' || action === 'reveal' || action === 'copyFiles') return ids.length && post(action, { ids });
+  if (action === 'trash' || action === 'duplicate' || action === 'move') {
+    if (!list.every(changeable)) return toast(list.some(x => x.system || x.app) ? 'Apps can be opened from here, not changed.' : "That's the folder the whole universe is made of.");
+    if (action === 'trash') list.forEach(x => selection.delete(x));
+    return post(action, { ids });
+  }
+  if (action === 'paste') { const f = folderOf(b); return f && !f.system ? post('paste', { to: f.id }) : toast("Can't paste there."); }
+  if (action === 'newFolder') {
+    const f = folderOf(b); if (!f || f.system) return toast("Can't make a folder there.");
+    return askName('New folder', 'untitled folder', 'Create', { action: 'newFolder', to: f.id, parent: relOf(f) });
+  }
+  if (action === 'rename') { if (!changeable(b)) return toast("That can't be renamed here."); return askName('Rename', b.name, 'Rename', { action: 'rename', id: b.id }); }
+}
+function askName(label, value, go, message) {
+  pendingRename = { ...message, revision: scanRevision };
+  document.getElementById('renameLabel').textContent = label; document.getElementById('renameGo').textContent = go;
+  const field = document.getElementById('newName'), dlg = document.getElementById('renameDialog');
+  field.value = value; dlg.returnValue = ''; dlg.showModal();
+  HOST?.keyboard(true); field.focus();
+  const dot = message.action === 'rename' && !bodies[message.id]?.dir && value.lastIndexOf('.') > 0 ? value.lastIndexOf('.') : value.length;
+  field.setSelectionRange(0, dot);   // like Finder: the name, not the extension
 }
 document.getElementById('renameDialog').addEventListener('close', e => {
   HOST?.keyboard(false);
-  if (pendingRename && e.target.returnValue === 'rename') bridge.postMessage({...pendingRename,name:document.getElementById('newName').value});
+  if (pendingRename && e.target.returnValue === 'rename') {
+    const name = document.getElementById('newName').value.trim(), { parent, ...msg } = pendingRename;
+    if (msg.action === 'newFolder') expected = { parent, name };
+    bridge.postMessage({ ...msg, name });
+  }
   pendingRename = null;
 });
 document.getElementById('actions').onclick = e => {
-  if (e.target.dataset.action) fileAction(e.target.dataset.action, focus || containerOf());
+  const a = e.target.closest('button')?.dataset.action; if (!a) return;
+  fileAction(a, a === 'storage' || a === 'wh' ? [focus || containerOf()] : targets());
 };
-document.getElementById('sort').onchange = () => renderPanel(true);
+document.getElementById('sort').onchange = () => { sortDir = 1; renderPanel(true); };
 
 function backToBeginning() {
   if (!home) return;
@@ -2947,8 +3184,14 @@ let skyBaked = false;
 function findRel(rel) { if (!rel || !home) return null; if (rel.startsWith('app:')) return apps.find(a => a.key === rel);
   const parts = rel.split('/'); if (parts[0] !== home.name) return null; let b = home; for (let i = 1; i < parts.length && b; i++) b = b.kids.find(k => k.name === parts[i]); return b; }
 window.loadUniverse = function (data, reset, revision = 0) {
+  const started = performance.now();
+  try { loadUniverse(data, reset, revision); } finally { post('built', { ms: Math.round(performance.now() - started) }); }   // so the app can pace live updates
+};
+function loadUniverse(data, reset, revision) {
   scanRevision = revision;
   const keep = focus && relOf(focus), keepMode = focusMode, keepU = view.U && relOf(view.U);
+  const keepPicked = [...selection].map(relOf), keepKb = kb && relOf(kb), keepStorage = storageFolder && relOf(storageFolder);
+  if (reset) askedToLoad.clear();
   previousLandmarks.clear();
   if (loaded && !reset && rootKey === (data.rootKey || data.rootName)) {
     for (const b of [...universes,...galaxies]) previousLandmarks.set(relOf(b), {x:b._px,y:b._py,z:b._pz});
@@ -2956,6 +3199,13 @@ window.loadUniverse = function (data, reset, revision = 0) {
   build(data);
   previousLandmarks.clear();
   lowerNames = bodies.map(b => b.name.toLowerCase());
+  appNames = new Set(bodies.filter(b => b.system && !b.dir).map(b => b.name.toLowerCase()));
+  selection.clear(); kb = null; storageFolder = null;
+  if (!reset) { for (const r of keepPicked) { const b = findRel(r); if (b) selection.add(b); } kb = keepKb && findRel(keepKb); storageFolder = keepStorage && findRel(keepStorage); }
+  if (expected) {   // the folder you just made: pick it
+    const b = findRel(expected.parent)?.kids.find(k => k.name === expected.name);
+    if (b) { expected = null; selection.clear(); selection.add(b); kb = b; announce(`Made ${b.name}`); }
+  }
   buildUniverses();
   fly = null; controls.enabled = true; hovered = null; panelFor = null;
   hideMenu(); showCard(null);
@@ -2977,12 +3227,19 @@ window.loadUniverse = function (data, reset, revision = 0) {
     renderPanel(true);
   }
   lastSlow = 0;
-};
+}
 window.setPaused = p => {
   if (p === paused) return; paused = p;
   if (p) pausedAt = performance.now(); else { pausedTotal += performance.now() - pausedAt; lastFrame = performance.now(); requestAnimationFrame(frame); }
 };
 window.setFocused = on => { appActive = !!on; };
+let onBattery = false, privacy = false;
+window.setPower = p => { onBattery = !!(p && p.battery); };
+window.setPrivacy = on => {   // no file names on screen: for screen sharing, recordings and screenshots
+  privacy = !!on; document.body.classList.toggle('privacy', privacy);
+  if (privacy) { hideMenu(); showCard(null); }
+  updateClock();
+};
 window.setLowPower = on => {
   lowPower = !!on; qualityDPR = on ? 1 : Infinity;
   bloom.enabled = !on; const r = maxDPR();
@@ -2991,6 +3248,7 @@ window.setLowPower = on => {
 };
 window.Universe = { stats: STATS, view, bodies: () => bodies, universes: () => universes, galaxies: () => galaxies, home: () => home,
   flyTo, flyOverview, zoomOut, navigateTo, goRoot, camera, controls, scene, pickAt, screenOf, labelRad, warpTo, toggleWormhole, wormholes: () => wormholes.slice(), insideGalaxy,
+  selection: () => [...selection].map(relOf), fileAction, findRel, kb: () => kb && relOf(kb), fps: () => wantFps(performance.now()), privacy: () => privacy, onBattery: () => onBattery,
   state: () => ({ mode: view.mode, focus: focus && relOf(focus), focusMode, fly: !!fly, active: active && active.name }) };
 
 /* ================================================================
@@ -3002,7 +3260,7 @@ function demo() {
   const add = (n, p, d, s) => { name.push(n); parent.push(p); dir.push(d ? 1 : 0); size.push(Math.round(s || 0)); return name.length - 1; };
   const pick = a => a[Math.floor(R() * a.length)];
   const files = (p, n, stem, exts) => { for (let i = 0; i < n; i++) { const e = pick(exts); add(`${stem} ${i + 1}.${e}`, p, false, Math.pow(10, 3 + R() * 5)); } };
-  const root = add('Sripapa', -1, true);
+  const root = add('Home', -1, true);
   files(root, 6, 'Untitled', ['pdf', 'png', 'txt']);
   const specs = [
     ['Documents', 6, ['pdf', 'docx', 'pages', 'xlsx', 'numbers', 'txt']],
@@ -3030,7 +3288,7 @@ function demo() {
       }
     }
   }
-  return { rootName: 'Sripapa', parent, dir, size, name, truncated: false };
+  return { rootName: 'Home', parent, dir, size, name, truncated: false };
 }
 
 requestAnimationFrame(frame);

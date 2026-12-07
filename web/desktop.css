@@ -86,3 +86,37 @@ dialog form div { display: flex; justify-content: flex-end; gap: 8px; }
 #typePreview time { font:42px var(--clockFace); }
 #typePreview p { margin:2px 0; font:italic 18px var(--greetingFace); }
 #typeDone { display:block; margin:16px 0 0 auto; }
+
+/* screen readers only */
+.sr { position:absolute !important; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
+
+/* toast with an Undo button */
+#toast.act { pointer-events:auto; }
+#toast button { margin-left:10px; padding:2px 9px; border-radius:5px; border:1px solid var(--edge); background:var(--warm); color:#232421; font-size:11px; }
+
+/* selection, keyboard cursor and drop targets */
+.row.picked { background: rgba(226,205,166,.2); }
+.row.kb { outline: 1px solid var(--warm); outline-offset: -1px; }
+.row.dropping { background: rgba(226,205,166,.32); outline: 1px dashed var(--warm); outline-offset: -2px; }
+.row[draggable="true"] { -webkit-user-drag: element; }
+
+/* list mode: columns you can sort */
+#lhead { display:none; }
+#panel.list { width: min(680px, 58vw); }
+#panel.list #sortLabel { display:none; }
+#panel.list #lhead { display:flex; gap:8px; padding:6px 15px 6px 32px; border-bottom:1px solid var(--edge); }
+#lhead button { background:none; border:0; padding:0; font-size:10.5px; color:var(--dim); text-align:left; }
+#lhead button.on { color:var(--ink); }
+#lhead button.on::after { content:' ↓'; }
+#lhead button.on.up::after { content:' ↑'; }
+#lhead [data-sort=name] { flex:1; }
+#lhead [data-sort=date], #panel.list .row .c-date { width:96px; flex:none; }
+#lhead [data-sort=size], #panel.list .row .c-size { width:64px; flex:none; text-align:right; }
+#lhead [data-sort=kind], #panel.list .row .c-kind { width:92px; flex:none; }
+.row .c-date, .row .c-size, .row .c-kind { display:none; color:var(--dim); font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+#panel.list .row .c-date, #panel.list .row .c-size, #panel.list .row .c-kind { display:block; }
+#panel.list .row .mt { display:none; }
+
+/* privacy: no names on screen */
+body.privacy :is(#labels, #panel, #card, .where, #menu .mh, #dock .wh span, #greeting .who) { visibility:hidden !important; }
+body.privacy .hud::after { content:'Names hidden'; display:block; margin-top:10px; font-size:11px; letter-spacing:.08em; color:var(--dim); }
