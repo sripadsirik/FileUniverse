@@ -558,13 +558,16 @@ final class FileOps: @unchecked Sendable {
         guard !inside.isEmpty else { return (Result(message: "\(url.lastPathComponent) is empty."), nil) }
         let to: URL
         do {
-            if inside.count == 1 {
+            // a lone hidden item (.zshrc, .ssh…) goes into a folder, so an archive can't quietly drop a dotfile beside itself
+            if inside.count == 1, !inside[0].lastPathComponent.hasPrefix(".") {
                 to = freeURL(in: folder, name: inside[0].lastPathComponent, copy: false)
                 try fm.moveItem(at: inside[0], to: to)
             } else {
                 var stem = url.lastPathComponent
                 for ext in ["tar.gz", "tar.bz2", "tar.xz"] where stem.lowercased().hasSuffix("." + ext) { stem = String(stem.dropLast(ext.count + 1)) }
                 if stem == url.lastPathComponent { stem = (stem as NSString).deletingPathExtension }
+                while stem.hasPrefix(".") { stem.removeFirst() }
+                if stem.isEmpty { stem = "Unpacked" }
                 to = freeURL(in: folder, name: stem, copy: false)
                 try fm.createDirectory(at: to, withIntermediateDirectories: false)
                 for item in inside { try fm.moveItem(at: item, to: to.appendingPathComponent(item.lastPathComponent)) }

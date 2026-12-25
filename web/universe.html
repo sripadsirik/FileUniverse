@@ -192,8 +192,15 @@ const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.m
 const post = (action, extra = {}) => { if (!bridge) return false; bridge.postMessage({ action, revision: scanRevision, ...extra }); return true; };
 const send = (action, b) => post(action, { id: b.id }) || toast(`${action} · ${b.name}  (preview)`);
 let toastT;
+// Privacy Mode: swap any file, folder or user name in a message for dots
+function hideNames(msg) {
+  let out = String(msg);
+  const names = new Set(bodies.map(b => b.name).filter(n => n && n.length > 1));
+  for (const n of [...names].sort((a, b) => b.length - a.length)) if (out.includes(n)) out = out.split(n).join('•••');
+  return out;
+}
 function toast(msg, ms = 1800, action) {
-  const t = document.getElementById('toast'); t.textContent = msg;
+  const t = document.getElementById('toast'); t.textContent = document.body.classList.contains('privacy') ? hideNames(msg) : msg;
   if (action) { const btn = document.createElement('button'); btn.textContent = action.label; btn.onclick = () => { t.classList.remove('on'); action.fn(); }; t.append(btn); }
   t.classList.toggle('act', !!action); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on', 'act'), ms);
 }
@@ -3048,7 +3055,7 @@ const isWormhole = b => wormholes.includes(relOf(b));
 function renderDock() {
   const items = wormholes.map((rel, i) => ({ rel, i, b: home ? findRel(rel) : null }));
   dockEl.innerHTML = items.filter(item => item.rel).map(({rel,i,b}) =>
-    `<button class="wh${b ? '' : ' gone'}" data-i="${i}" title="${esc(rel)}"><i style="background:${wormColor(rel)}"></i><span>${esc(wormStyles[rel]?.label || b?.name || rel.split('/').pop())}</span><kbd>${i+1}</kbd></button>`).join('')
+    `<button class="wh${b ? '' : ' gone'}" data-i="${i}" title="${document.body.classList.contains('privacy') ? 'Wormhole ' + (i+1) : esc(rel)}"><i style="background:${wormColor(rel)}"></i><span>${esc(wormStyles[rel]?.label || b?.name || rel.split('/').pop())}</span><kbd>${i+1}</kbd></button>`).join('')
     + '<button class="addWh" title="New wormhole" aria-label="New wormhole">+</button>';
   buildPortals();
 }
@@ -3671,7 +3678,13 @@ let onBattery = false, privacy = false;
 window.setPower = p => { onBattery = !!(p && p.battery); };
 window.setPrivacy = on => {   // no file names on screen: for screen sharing, recordings and screenshots
   privacy = !!on; document.body.classList.toggle('privacy', privacy);
-  if (privacy) { hideMenu(); showCard(null); }
+  if (privacy) {
+    hideMenu(); showCard(null);
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+    document.getElementById('results').replaceChildren();
+    document.getElementById('toast').classList.remove('on', 'act');
+  }
+  renderDock();
   updateClock();
 };
 window.setLowPower = on => {
@@ -3680,7 +3693,7 @@ window.setLowPower = on => {
   renderer.setPixelRatio(r); composer.setPixelRatio(r); composer.setSize(innerWidth, innerHeight);
   starMat.uniforms.uDPR.value = r; dust.uniforms.uDPR.value = r;
 };
-window.Universe = { stats: STATS, view, bodies: () => bodies, universes: () => universes, galaxies: () => galaxies, home: () => home,
+window.Universe = { stats: STATS, view, toast, bodies: () => bodies, universes: () => universes, galaxies: () => galaxies, home: () => home,
   flyTo, flyOverview, zoomOut, navigateTo, goRoot, camera, controls, scene, pickAt, screenOf, labelRad, warpTo, toggleWormhole, wormholes: () => wormholes.slice(), insideGalaxy,
   selection: () => [...selection].map(relOf), fileAction, parseQuery, openInfo, info: () => !infoEl.hidden && infoRels,
   constellation: () => constAnchors.length, lit: () => constBodies.map(relOf), findRel, kb: () => kb && relOf(kb), fps: () => wantFps(performance.now()), privacy: () => privacy, onBattery: () => onBattery,

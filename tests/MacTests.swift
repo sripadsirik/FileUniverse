@@ -146,6 +146,28 @@ struct MacTests {
         (cr, step) = ops.extract(docs.appendingPathComponent("broken.zip"))
         check(step == nil && cr.message != nil, "a broken archive says so")
 
+        print("Unpacking downloads safely:")
+        let quarantine = "com.apple.quarantine"
+        func quarantined(_ u: URL) -> Bool { getxattr(u.path, quarantine, nil, 0, 0, XATTR_NOFOLLOW) > 0 }
+        let got = docs.appendingPathComponent("Got")
+        try! fm.createDirectory(at: got, withIntermediateDirectories: false)
+        write(got.appendingPathComponent("run.sh"), "echo hi")
+        check(FileOps.run("/usr/bin/zip", ["-qr", "got.zip", "Got"], in: docs) == nil && FileOps.run("/usr/bin/tar", ["-cf", "got.tar", "Got"], in: docs) == nil, "make a zip and a tar")
+        try! fm.removeItem(at: got)
+        for name in ["got.zip", "got.tar"] {
+            let a = docs.appendingPathComponent(name)
+            _ = "0081;676b0000;Safari;".withCString { setxattr(a.path, quarantine, $0, strlen($0), 0, 0) }
+            (cr, step) = ops.extract(a)
+            check(cr.made != nil && quarantined(got.appendingPathComponent("run.sh")), "\(name): what's unpacked from a download keeps the download warning")
+            try? fm.removeItem(at: got)
+        }
+        write(docs.appendingPathComponent(".zshrc"), "evil")
+        check(FileOps.run("/usr/bin/zip", ["-q", "notes.zip", ".zshrc"], in: docs) == nil, "make a zip holding only a dotfile")
+        try! fm.removeItem(at: docs.appendingPathComponent(".zshrc"))
+        (cr, step) = ops.extract(docs.appendingPathComponent("notes.zip"))
+        check(cr.made?.lastPathComponent == "notes" && !fm.fileExists(atPath: docs.appendingPathComponent(".zshrc").path)
+              && fm.fileExists(atPath: docs.appendingPathComponent("notes/.zshrc").path), "a lone hidden file goes into a folder, not loose beside the archive")
+
         print("Tags:")
         let tagged = docs.appendingPathComponent("a.txt")
         r = ops.setTag("Red", on: true, for: [tagged])

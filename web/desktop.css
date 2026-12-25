@@ -118,7 +118,8 @@ dialog form div { display: flex; justify-content: flex-end; gap: 8px; }
 #panel.list .row .mt { display:none; }
 
 /* privacy: no names on screen */
-body.privacy :is(#labels, #panel, #card, .where, #menu .mh, #dock .wh span, #greeting .who) { visibility:hidden !important; }
+body.privacy :is(#labels, #panel, #card, .where, #menu .mh, #dock .wh span, #greeting .who, #results, #lit span, #renameDialog, #wormDialog) { visibility:hidden !important; }
+body.privacy #q { -webkit-text-security:disc; }
 body.privacy .hud::after { content:'Names hidden'; display:block; margin-top:10px; font-size:11px; letter-spacing:.08em; color:var(--dim); }
 
 /* ---------- search: filters, Spotlight, saved searches ---------- */

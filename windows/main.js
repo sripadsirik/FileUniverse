@@ -240,7 +240,7 @@ ipcMain.on('universe', async (e, m) => {
       return refreshFolders([target.full]);
     }
     if (m.action === 'paste') {
-      const paths = copied.length ? copied : clipboard.readText().split(/\r?\n/).map(s => s.trim()).filter(p => p && path.isAbsolute(p) && exists(p));
+      const paths = copied.length ? copied : clipboard.readText().split(/\r?\n/).map(s => s.trim()).filter(p => p && /^[a-z]:[\\/]/i.test(p) && exists(p));  // drive-letter paths only: checking a \\server path would contact it
       if (!paths.length) return report('Nothing to paste. Copy some files first.');
       return moveInto(paths, target.full, true);
     }
