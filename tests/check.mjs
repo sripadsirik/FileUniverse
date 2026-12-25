@@ -201,9 +201,14 @@ console.log('App mode, 40,000 items:');
   });
   await step('privacy mode hides names', async () => {
     await page.evaluate(() => window.setPrivacy(true));
-    const hidden = await page.evaluate(() => ['labels', 'panel'].every(id => getComputedStyle(document.getElementById(id)).visibility === 'hidden'));
+    try {
+    const hidden = await page.evaluate(() => ['labels', 'panel', 'results', 'renameDialog', 'wormDialog'].every(id => getComputedStyle(document.getElementById(id)).visibility === 'hidden'));
     expect(hidden, 'names still visible');
-    await page.evaluate(() => window.setPrivacy(false));
+    const msg = await page.evaluate(() => { const n = Universe.bodies().find(b => b.name && b.name.length > 3).name; Universe.toast('Moved ' + n); return [n, document.getElementById('toast').textContent]; });
+    expect(!msg[1].includes(msg[0]) && msg[1].includes('•••'), `toast still says "${msg[1]}"`);
+    const tips = await page.evaluate(() => [...document.querySelectorAll('#dock .wh')].map(e => e.title));
+    expect(tips.every(t => /^Wormhole \d+$/.test(t)), `dock tooltips: ${tips.join(', ')}`);
+    } finally { await page.evaluate(() => window.setPrivacy(false)); }
   });
   await step('battery: low power and no drifting', async () => {
     await page.evaluate(() => { window.setLowPower(true); window.setPower({ battery: true }); });
