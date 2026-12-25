@@ -122,6 +122,75 @@ struct MacTests {
         r = ops.undo()
         check(fm.fileExists(atPath: docs.appendingPathComponent("Plans 2").path), "undo puts it back from the Trash")
 
+        print("Compress and uncompress:")
+        let deep = docs.appendingPathComponent("Deep")
+        var (cr, step) = ops.compress([deep])
+        ops.record(step)
+        check(cr.made?.lastPathComponent == "Deep.zip" && fm.fileExists(atPath: docs.appendingPathComponent("Deep.zip").path), "one folder becomes Deep.zip")
+        (cr, step) = ops.compress([docs.appendingPathComponent("a.txt"), docs.appendingPathComponent("Plans")])
+        ops.record(step)
+        check(cr.made?.lastPathComponent == "Archive.zip", "several items become Archive.zip")
+        (cr, step) = ops.compress([docs.appendingPathComponent("a.txt"), root.appendingPathComponent("Pics")])
+        check(step == nil && cr.message?.contains("one folder") == true, "items from different folders aren't mixed")
+        try! fm.moveItem(at: deep, to: root.appendingPathComponent("Deep-original"))
+        (cr, step) = ops.extract(docs.appendingPathComponent("Deep.zip"))
+        ops.record(step)
+        check(cr.made?.lastPathComponent == "Deep" && fm.fileExists(atPath: docs.appendingPathComponent("Deep/Deeper/c.txt").path), "Deep.zip unpacks to its folder")
+        (cr, step) = ops.extract(docs.appendingPathComponent("Archive.zip"))
+        ops.record(step)
+        check(cr.made?.lastPathComponent == "Archive" && fm.fileExists(atPath: docs.appendingPathComponent("Archive/a.txt").path), "several things unpack into a folder")
+        check(!(try! fm.contentsOfDirectory(atPath: docs.path)).contains { $0.hasPrefix(".file-universe-unpacking") }, "no unpacking leftovers")
+        _ = ops.undo()
+        check(!fm.fileExists(atPath: docs.appendingPathComponent("Archive").path), "undo removes what was unpacked")
+        write(docs.appendingPathComponent("broken.zip"), "not really a zip")
+        (cr, step) = ops.extract(docs.appendingPathComponent("broken.zip"))
+        check(step == nil && cr.message != nil, "a broken archive says so")
+
+        print("Tags:")
+        let tagged = docs.appendingPathComponent("a.txt")
+        r = ops.setTag("Red", on: true, for: [tagged])
+        check(FileOps.tags(of: tagged) == ["Red"], "add a tag")
+        r = ops.setTag("Blue", on: true, for: [tagged])
+        r = ops.setTag("Red", on: false, for: [tagged])
+        check(FileOps.tags(of: tagged) == ["Blue"], "remove a tag")
+        _ = ops.undo()
+        check(Set(FileOps.tags(of: tagged)) == ["Red", "Blue"], "undo puts the tag back")
+
+        print("Search queries:")
+        var sq = SearchQuery()
+        check(sq.mdQuery == nil, "nothing to look for, no search")
+        sq.text = "tax \"2024\"*"
+        check(sq.mdQuery == "(kMDItemFSName == \"*tax \\\"2024\\\"\\**\"cd || kMDItemTextContent == \"tax \\\"2024\\\"\\**\"cdw)", "quotes and wildcards in what you type are escaped")
+        sq = SearchQuery(["text": "", "exts": ["pdf", "bad\"ext"], "folders": true, "minSize": 1024, "tags": ["Red"], "after": 0])
+        check(sq.mdQuery == "(kMDItemFSName == \"*.pdf\"c || kMDItemContentType == \"public.folder\") && kMDItemFSContentChangeDate >= $time.iso(1970-01-01T00:00:00Z) && kMDItemFSSize >= 1024 && kMDItemUserTags == \"Red\"cd",
+              "kind, date, size and tag filters")
+
+        print("Drives:")
+        let drive = root.appendingPathComponent("PretendDrive")
+        try! fm.createDirectory(at: drive.appendingPathComponent("Backups/2024"), withIntermediateDirectories: true)
+        write(drive.appendingPathComponent("Backups/2024/old.txt"))
+        let home = root.appendingPathComponent("Home")
+        try! fm.createDirectory(at: home.appendingPathComponent("Stuff"), withIntermediateDirectories: true)
+        FileTree.placesOverride = [Place(url: drive, name: "Pretend Drive", kind: "removable", ejectable: true)]
+        FileTree.placeLook = 1
+        let t4 = FileTree(root: home, options: ScanOptions(appsUniverse: false))
+        FileTree.queue.sync { t4.loadAll() }
+        n = FileTree.queue.sync { names(t4) }
+        check(n["Pretend Drive"]?.dir == true && n["Stuff"] != nil, "a drive is its own universe next to your folders")
+        check(n["Pretend Drive/Backups/2024/old.txt"] == nil, "only the top of a drive loads up front")
+        let payload = FileTree.queue.sync { try! JSONSerialization.jsonObject(with: Data(t4.snapshot().json.utf8)) as! [String: Any] }
+        check((payload["placeKind"] as? [String]) == ["removable"] && (payload["ejectable"] as? [Int])?.count == 1, "the page is told it's an ejectable drive")
+        check(FileTree.queue.sync { t4.reveal(drive.appendingPathComponent("Backups/2024/old.txt")) }, "a deep file Spotlight found loads the folders on its way")
+        n = FileTree.queue.sync { names(t4) }
+        check(n["Pretend Drive/Backups/2024/old.txt"] != nil, "and then it's in the universe")
+        var placeEvents = 0
+        let pw = FolderWatcher(paths: FileTree.queue.sync { t4.placePaths }, exclude: []) { c in if t4.refresh(c) { placeEvents += 1 } }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        write(drive.appendingPathComponent("Backups/2024/new.txt"))
+        check(wait(6) { FileTree.queue.sync { names(t4)["Pretend Drive/Backups/2024/new.txt"] != nil } }, "changes on a drive show up live")
+        pw.stop()
+        FileTree.placesOverride = nil
+
         print(failures == 0 ? "\nAll Mac checks passed." : "\n\(failures) Mac check(s) failed.")
         exit(failures == 0 ? 0 : 1)
     }

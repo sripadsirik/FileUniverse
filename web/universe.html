@@ -128,8 +128,10 @@
   <div class="where"><span class="home-btn" id="homeBtn" title="Back to Beginning (H)">⌂</span><span id="where"></span></div>
 
 </div>
-<div id="search" class="glass"><button id="searchButton" title="Search files and apps (/)" aria-label="Search files and apps"><i></i></button><input id="q" aria-label="Search files and apps" placeholder="Search files and apps" autocomplete="off" spellcheck="false"><span class="hint" id="qhint">/</span><div id="results"></div></div>
-<div id="panel" class="glass hidden" role="region" aria-label="Folder contents"><div class="ph"><div class="pk" id="pk"></div><div class="pt" id="pt"></div><div class="ps" id="ps"></div></div><div id="actions"><button data-action="open">Open</button><button data-action="wh">Pin</button><button data-action="storage">Storage</button><button data-action="list" aria-pressed="false" title="Show as a list with columns">List</button><button data-action="trash" title="Move to Trash (⌘⌫)">Trash</button><button data-action="more" title="More actions" aria-label="More actions">⋯</button></div><label id="sortLabel">Sort by <select id="sort"><option value="name">Name</option><option value="size">Size</option><option value="date">Modified</option><option value="kind">Kind</option></select></label><div id="lhead" role="row"><button data-sort="name">Name</button><button data-sort="date">Modified</button><button data-sort="size">Size</button><button data-sort="kind">Kind</button></div><div id="plist" role="listbox" aria-label="Items" aria-multiselectable="true"></div></div>
+<div id="search" class="glass"><button id="searchButton" title="Search files and apps (/)" aria-label="Search files and apps"><i></i></button><input id="q" aria-label="Search files and apps" placeholder="Search files and apps" autocomplete="off" spellcheck="false"><span class="hint" id="qhint">/</span><button id="saveSearch" hidden title="Save this search" aria-label="Save this search">☆</button><div id="results"></div></div>
+<div id="lit" class="glass" hidden><i></i><span></span><button type="button">Clear</button></div>
+<div id="panel" class="glass hidden" role="region" aria-label="Folder contents"><div class="ph"><div class="pk" id="pk"></div><div class="pt" id="pt"></div><div class="ps" id="ps"></div></div><div id="actions"><button data-action="open">Open</button><button data-action="wh">Pin</button><button data-action="storage">Storage</button><button data-action="list" aria-pressed="false" title="Show as a list with columns">List</button><button data-action="trash" title="Move to Trash (⌘⌫)">Trash</button><button data-action="more" title="More actions" aria-label="More actions">⋯</button></div><label id="sortLabel">Sort by <select id="sort"><option value="name">Name</option><option value="size">Size</option><option value="date">Modified</option><option value="kind">Kind</option></select></label><div id="lhead" role="row"><button data-sort="name">Name</button><button data-sort="date">Modified</button><button data-sort="size">Size</button><button data-sort="kind">Kind</button></div><div id="plist" role="listbox" aria-label="Items" aria-multiselectable="true"></div><div id="pfoot" aria-live="polite"></div></div>
+<aside id="info" class="glass" hidden aria-labelledby="infoName"><button class="x" type="button" title="Close (Esc)" aria-label="Close info">×</button><div class="orb"><img alt=""></div><div class="ik"></div><h2 id="infoName"></h2><dl></dl><div class="tags" role="group" aria-label="Tags"></div><div class="iact"></div></aside>
 <div id="menu" class="glass"></div>
 <div id="card" class="glass"></div>
 <div id="toast" class="glass" role="status" aria-live="polite"></div>
@@ -1050,6 +1052,8 @@ function build(data) {
   for (const id of data.partial || []) if (bodies[id]) bodies[id].partial = true;   // folders the app hasn't loaded yet
   const mark = b => { b.system = true; b.kids.forEach(mark); };
   for (const id of data.system || []) if (bodies[id]) mark(bodies[id]);            // Applications: open them, don't change them
+  (data.place || []).forEach((id, i) => { if (bodies[id]) bodies[id].place = data.placeKind?.[i] || 'drive'; });   // other drives and iCloud Drive
+  for (const id of data.ejectable || []) if (bodies[id]) bodies[id].ejectable = true;
 
   for (const b of bodies) {
     if (!b.parent) { b.kind = 'home'; b.fixed = true; }
@@ -1097,7 +1101,7 @@ function build(data) {
   // each universe: a bright core with its loose files, and its galaxies spread well apart through space around it
   for (const U of universes) {
     U.radius = 10 + 2 * Math.log2(U.kids.filter(k => !k.dir).length + 1);
-    const hue = (U.h % 997) / 997;   // every universe has its own colour
+    const hue = U.place ? PLACE_HUE[U.place] : (U.h % 997) / 997;   // every universe has its own colour; drives are cool blues
     U.color = new THREE.Color().setHSL(hue, 0.5, 0.82);
     U.tintA = new THREE.Color().setHSL(hue, 0.45, 0.55);
     U.tintB = new THREE.Color().setHSL((hue + 0.08 + U.seed * 0.2) % 1, 0.42, 0.42);
@@ -2135,6 +2139,8 @@ const fmtBytes = x => { if (!x) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FOLDER_COL = { home: '#ffd6a0', universe: '#d6b8ff', galaxy: '#a9b8ff', sun: '#ffcf8a', giant: '#c9a57a' };
 const KIND_NAME = { home: 'Everything', universe: 'Universe', galaxy: 'Galaxy', sun: 'Star system', giant: 'Ringed giant' };
+const PLACE_NAMES = { icloud: 'iCloud Drive', drive: 'Drive', removable: 'External drive', network: 'Network drive' };
+const PLACE_HUE = { icloud: 0.56, drive: 0.5, removable: 0.47, network: 0.6 };
 const colorOf = b => b.dir ? FOLDER_COL[b.kind] || '#c9a57a' : KINDS[kindOf(b)].dot;
 const countOf = b => { let f = 0, d = 0; for (const k of b.kids) k.dir ? d++ : f++; return { f, d }; };
 function describe(b, mode) {
@@ -2143,6 +2149,7 @@ function describe(b, mode) {
   if (b.kind === 'home') return { k: 'You · the whole multiverse', m: `${b.count.toLocaleString()} things across ${universes.length} universes` };
   if (b.kind === 'universe') return mode === 'center'
     ? { k: 'Loose files · drifting between galaxies', m: `${b.kids.filter(k => !k.dir).length.toLocaleString()} loose files orbiting it` }
+    : b.place ? { k: `${PLACE_NAMES[b.place]} · its own universe`, m: `${b.count.toLocaleString()} items${b.partial ? ' · loads when you go there' : ''} · ${fmtBytes(b.bytes)}` }
     : { k: 'Universe · folder', m: `${b.count.toLocaleString()} items · ${b.gals.length.toLocaleString()} galaxies · ${fmtBytes(b.bytes)}` };
   if (b.kind === 'galaxy') return mode === 'core'
     ? { k: 'Supermassive black hole · galaxy core', m: `${b.kids.filter(k => !k.dir).length.toLocaleString()} files orbiting it` }
@@ -2159,7 +2166,13 @@ function showCard(hit) {
   const hint = awaitingHomeClick() ? 'Click the sun to begin' : hit.mode === 'wh' ? 'Click to travel through it' : hit.mode === 'neb' ? 'Click to inspect storage'
     : b.kind === 'universe' && hit.mode === 'bubble' ? 'Click to step inside · right-click for more'
     : 'Click to fly there · double-click to open · right-click for more';
-  card.innerHTML = `<div class="k">${esc(d.k)}</div><div class="n">${esc(b.name)}</div><div class="m">${esc(d.m)}</div><div class="m">${esc(relOf(b))}</div><div class="h">${hint}</div>`;
+  let th = null;
+  if (!b.dir && !b.app && hit.mode !== 'wh' && caps.has('thumb')) {
+    th = thumbCache.get(thumbKey(b)) ?? null;
+    clearTimeout(thumbT);
+    if (!thumbCache.has(thumbKey(b))) thumbT = setTimeout(() => { if (hovered === b) wantThumb(b, () => { if (hovered === b && card.classList.contains('on')) showCard(hit); }); }, 160);   // only what you pause on
+  }
+  card.innerHTML = (th ? `<img class="thumb" alt="" src="${th}">` : '') + `<div class="k">${esc(d.k)}</div><div class="n">${esc(b.name)}</div><div class="m">${esc(d.m)}</div><div class="m">${esc(relOf(b))}</div><div class="h">${hint}</div>`;
   card.style.left = Math.min(innerWidth - 370, mouseXY.x + 18) + 'px'; card.style.top = Math.min(innerHeight - 150, mouseXY.y + 18) + 'px';
   card.classList.add('on');
 }
@@ -2270,21 +2283,30 @@ if (HOST && HOST.platform === 'win') {   // Windows words and keys
 function openItem(b) { remember(b); if (b.app) { bridge?.postMessage({action:'launchApp', key:b.key}); return; } send('open', b); toast(b.dir ? `Opening ${b.name} in ${FM}` : `Opening ${b.name}`); }
 const menuEl = document.getElementById('menu');
 function hideMenu() { menuEl.classList.remove('on'); }
-const changeable = b => !!(b && b.parent && !b.system && !b.app && bodies[b.id] === b);
+const changeable = b => !!(b && b.parent && !b.system && !b.app && !b.place && bodies[b.id] === b);
+const isArchive = b => !!b && !b.dir && !b.app && !b.system && ARCHIVE_EXT.includes(extOf(b.name));
+let menuAt = { x: 200, y: 200 };   // where the last menu or button was, for things that pop up next to it
 const folderOf = b => b ? (b.dir ? b : b.parent) : containerOf();
 function showMenu(b, x, y) {
   const many = b && selection.size > 1 && selection.has(b) ? targets() : null;
-  let items;
+  let items; menuAt = { x, y };
   if (b?.app) items = [['open', 'Launch'], ['editor', isWormhole(b) ? 'Edit wormhole…' : 'New wormhole…']];
-  else if (many) items = [['open', `Open ${many.length} items`], ['quicklook', 'Quick Look'],
-    ...(many.every(changeable) ? [['move', 'Move to…'], ['duplicate', 'Duplicate'], ['copyFiles', 'Copy'], ['trash', TRASH]] : [['copyFiles', 'Copy']]),
+  else if (many) items = [['open', `Open ${many.length} items`], ['quicklook', 'Quick Look'], ['info', 'Get Info'],
+    ...(many.every(changeable) ? [['move', 'Move to…'], ['duplicate', 'Duplicate'], ['copyFiles', 'Copy'], ...(caps.has('compress') ? [['compress', `Compress ${many.length} items`]] : []), ['trash', TRASH]] : [['copyFiles', 'Copy']]),
+    ...(caps.has('share') ? [['share', 'Share…']] : []), ...(caps.has('airdrop') ? [['airdrop', 'AirDrop']] : []),
     ['reveal', `Show in ${FM}`], ['copy', 'Copy paths']];
   else if (b) items = [
     ['fly', b.dir ? 'Go inside' : 'Fly to it'],
     ['open', b.dir ? `Open in ${FM}` : 'Open'],
+    ...(caps.has('openWith') && !b.dir ? [['openWith', 'Open With…']] : []),
     ['quicklook', 'Quick Look'],
+    ['info', 'Get Info'],
     ...(changeable(b) ? [['rename', 'Rename…'], ['move', 'Move to…'], ['duplicate', 'Duplicate']] : []),
+    ...(caps.has('compress') && changeable(b) ? [['compress', `Compress “${b.name}”`]] : []),
+    ...(caps.has('compress') && isArchive(b) ? [['extract', 'Uncompress']] : []),
     ['copyFiles', 'Copy'],
+    ...(caps.has('share') ? [['share', 'Share…']] : []), ...(caps.has('airdrop') && !b.dir ? [['airdrop', 'AirDrop']] : []),
+    ...(caps.has('eject') && b.ejectable ? [['eject', `Eject “${b.name}”`]] : []),
     ...(b.dir && !b.system ? [['paste', `Paste into ${b.name}`], ['newFolder', 'New folder inside…']] : []),
     ...(changeable(b) ? [['trash', TRASH]] : []),
     ['reveal', `Show in ${FM}`],
@@ -2301,6 +2323,8 @@ function showMenu(b, x, y) {
 menuEl.addEventListener('click', e => {
   const a = e.target.closest('.mi'); if (!a) return;
   const b = menuEl._b, list = menuEl._list, act = a.dataset.a; hideMenu();
+  if (act.startsWith('ow:')) return post('openWith', { app: +act.slice(3) });
+  if (act.startsWith('f-')) return post('found', { i: menuEl._found.i, how: act.slice(2) });
   if (act === 'root') return goRoot();
   if (act === 'up') return zoomOut();
   if (act === 'fly') return navigateTo(b, navMode(b));
@@ -2308,6 +2332,20 @@ menuEl.addEventListener('click', e => {
   fileAction(act, list);
 });
 addEventListener('pointerdown', e => { if (!menuEl.contains(e.target)) hideMenu(); });
+function popMenu(head, items, x, y) {
+  menuEl.innerHTML = `<div class="mh">${esc(head)}</div>` + items.map(([a, t]) => `<div class="mi" role="menuitem" data-a="${a}">${esc(t)}</div>`).join('');
+  menuEl.style.left = Math.max(8, Math.min(x, innerWidth - 230)) + 'px'; menuEl.style.top = Math.max(8, Math.min(y, innerHeight - 40 - items.length * 29)) + 'px';
+  showCard(null); menuEl.classList.add('on');
+}
+function showFoundMenu(f, x, y) {
+  menuEl._found = f; menuEl._b = null;
+  popMenu(f.where + '/' + f.name, [['f-fly', f.dir ? 'Go inside' : 'Fly to it'], ['f-open', f.dir ? `Open in ${FM}` : 'Open'], ['f-quicklook', 'Quick Look'], ['f-reveal', `Show in ${FM}`]], x, y);
+}
+// the app's answer to Open With…: its apps, the usual one first
+window.openWithMenu = (names, x, y) => {
+  if (!Array.isArray(names) || !names.length) return toast('No app on this Mac says it can open that.');
+  popMenu('Open With', names.map((n, i) => ['ow:' + i, i === 0 ? n + ' (default)' : n]), x, y);
+};
 
 /* ---------- keyboard ---------- */
 const keys = new Set();
@@ -2321,6 +2359,11 @@ addEventListener('keydown', e => {
   if (k === '/' || (cmd && lk === 'f')) { e.preventDefault(); return focusSearch(); }
   if (awaitingHomeClick() || bang.running) { if ((k === 'Enter' || k === ' ') && awaitingHomeClick()) { e.preventDefault(); clickTarget(home); } return; }
   if (cmd) {
+    if (lk === 'i') { e.preventDefault(); return infoEl.hidden ? openInfo(kbTargets()) : closeInfo(); }
+    if (listMode && panelFor && (lk === 'arrowdown' || lk === 'arrowup')) {
+      e.preventDefault(); const c = containerOf(), b = lk === 'arrowup' ? c?.parent : listCur();
+      if (!b) return; if (b.dir || b === home) return navigateTo(b, b === home ? 'root' : navMode(b)); return openItem(b);
+    }
     if (lk === 'n' && e.shiftKey) { e.preventDefault(); return fileAction('newFolder', kbTargets()); }
     if (lk === 'a') {
       e.preventDefault(); const c = containerOf(); if (!c) return;
@@ -2330,7 +2373,14 @@ addEventListener('keydown', e => {
     if (a) { e.preventDefault(); fileAction(a, kbTargets()); }
     return;
   }
-  if (k === 'Escape') { if (selection.size) return clearSelection(); kb = null; return zoomOut(); }
+  if (k === 'Escape') { if (!infoEl.hidden) return closeInfo(); if (selection.size) return clearSelection(); kb = null; return zoomOut(); }
+  if (listMode && panelFor && !e.altKey) {
+    if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); return listStep(k === 'ArrowDown' ? 1 : -1, e.shiftKey); }
+    if (k === 'ArrowLeft') { e.preventDefault(); const c = containerOf(); return c?.parent && navigateTo(c.parent, c.parent === home ? 'root' : navMode(c.parent)); }
+    if (k === 'ArrowRight') { e.preventDefault(); const b = listCur(); return b?.dir && navigateTo(b, navMode(b)); }
+    if (k === 'Enter') { e.preventDefault(); const b = listCur(); return b ? inlineRename(b) : listStep(1); }
+    if (k.length === 1 && k !== ' ' && (!/[0-9]/.test(k) || typeBuf)) { e.preventDefault(); return typeAhead(k); }
+  }
   if (k === ' ') { e.preventDefault(); return fileAction('quicklook', kbTargets()); }
   if (k.startsWith('Arrow')) { e.preventDefault(); return kbMove(k); }
   if (k === 'Enter') { e.preventDefault(); return kbEnter(); }
@@ -2362,6 +2412,7 @@ function kbSet(b) {
   announce(`${b.name}. ${d.k}. ${sib.indexOf(b) + 1} of ${sib.length}.`);
   markPanelFocus(); plist.querySelector('.row.kb')?.scrollIntoView({ block: 'nearest' });
   const s = screenOf(b, labelRad(b, mode), mode);
+  if (listMode && panelFor) return showCard(null);   // the list's own preview strip says it, without covering the list
   if (s && s.x > 0 && s.y > 0 && s.x < innerWidth && s.y < innerHeight) { mouseXY.x = s.x; mouseXY.y = s.y; showCard({ b, mode }); } else showCard(null);
 }
 function kbEnter() {
@@ -2390,65 +2441,249 @@ function keyFly(dt) {
 }
 
 /* ================================================================
-   Search everything
+   Search everything. Names here; with the Mac app, what's inside your files too (Spotlight).
+   Filters: kind:pdf  date:week  size:>10mb  tag:red. Matches light up across space as a constellation.
    ================================================================ */
 const qEl = document.getElementById('q'), resEl = document.getElementById('results'), qHint = document.getElementById('qhint');
-let lowerNames = [], results = [], sel = 0, qTimer = null;
+const saveBtn = document.getElementById('saveSearch'), litEl = document.getElementById('lit');
+let lowerNames = [], entries = [], sel = 0, qTimer = null, spotTimer = null, spotToken = 0, spotRows = null, parsedQ = null, caps = new Set();
+const KIND_WORDS = { photo: 'image', photos: 'image', image: 'image', images: 'image', picture: 'image', pictures: 'image', pdf: 'pdf', pdfs: 'pdf',
+  doc: 'doc', docs: 'doc', document: 'doc', documents: 'doc', text: 'doc', slides: 'slides', presentation: 'slides', presentations: 'slides', deck: 'slides',
+  sheet: 'sheet', sheets: 'sheet', spreadsheet: 'sheet', spreadsheets: 'sheet', code: 'code', video: 'video', videos: 'video', movie: 'video', movies: 'video',
+  audio: 'audio', music: 'audio', song: 'audio', songs: 'audio', app: 'app', apps: 'app', folder: 'folder', folders: 'folder', archive: 'archive', archives: 'archive', zip: 'archive' };
+const ARCHIVE_EXT = 'zip tar gz tgz bz2 xz 7z rar dmg'.split(' ');
+const DAY = 86400;
+const TAG_COLORS = { Red: '#ff5f57', Orange: '#ff9f0a', Yellow: '#ffd60a', Green: '#32d74b', Blue: '#0a84ff', Purple: '#bf5af2', Gray: '#8e8e93' };
+function sizeOf(t) {
+  const m = /^(\d+(?:\.\d+)?)\s*(b|kb|k|mb|m|gb|g|tb|t)?$/i.exec(t); if (!m) return null;
+  return Math.round(+m[1] * { b: 1, k: 1024, kb: 1024, m: 1048576, mb: 1048576, g: 1073741824, gb: 1073741824, t: 1099511627776, tb: 1099511627776 }[(m[2] || 'b').toLowerCase()]);
+}
+function parseQuery(raw) {
+  const q = { text: '', kinds: [], after: null, before: null, minSize: null, maxSize: null, tags: [], chips: [] }, words = [];
+  for (const tok of raw.match(/"[^"]*"|\S+/g) || []) {
+    const m = /^(kind|type|is|date|modified|size|tag):(.+)$/i.exec(tok);
+    if (!m) { words.push(tok.replace(/^"|"$/g, '')); continue; }
+    const key = m[1].toLowerCase(), v = m[2].toLowerCase().replace(/^"|"$/g, '');
+    if (key === 'kind' || key === 'type' || key === 'is') {
+      const k = KIND_WORDS[v]; if (!k) { words.push(tok); continue; }
+      q.kinds.push(k); q.chips.push(k === 'folder' ? 'Folders' : k === 'archive' ? 'Archives' : KINDS[k].what + 's');
+    } else if (key === 'date' || key === 'modified') {
+      const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000, y = /^(\d{4})$/.exec(v);
+      const spans = { today: [start, null, 'Today'], yesterday: [start - DAY, start, 'Yesterday'], week: [start - 6 * DAY, null, 'This week'],
+        month: [start - 30 * DAY, null, 'Past month'], year: [start - 365 * DAY, null, 'Past year'], older: [null, start - 365 * DAY, 'Over a year old'] };
+      const s = spans[v] || (y ? [new Date(+y[1], 0, 1) / 1000, new Date(+y[1] + 1, 0, 1) / 1000, y[1]] : null);
+      if (s) { q.after = s[0]; q.before = s[1]; q.chips.push(s[2]); } else words.push(tok);
+    } else if (key === 'size') {
+      const mm = /^([<>]?)=?(.+)$/.exec(v), n = sizeOf(mm[2]);
+      if (n == null) words.push(tok);
+      else if (mm[1] === '<') { q.maxSize = n; q.chips.push('Under ' + fmtBytes(n)); }
+      else { q.minSize = n; q.chips.push('Over ' + fmtBytes(n)); }
+    } else {
+      const name = Object.keys(TAG_COLORS).find(t => t.toLowerCase() === v) || m[2].replace(/^"|"$/g, '');
+      q.tags.push(name); q.chips.push('Tagged ' + name);
+    }
+  }
+  q.text = words.join(' ').trim();
+  q.filtered = !!(q.kinds.length || q.after != null || q.before != null || q.minSize != null || q.maxSize != null || q.tags.length);
+  return q;
+}
+// the universe's own kinds, as the file extensions Spotlight should look for
+const extsFor = kinds => kinds.flatMap(k => k === 'archive' ? ARCHIVE_EXT : k === 'folder' ? [] : k === 'app' ? ['app'] : KINDS[k].ext.split(' ').filter(Boolean));
+function matches(b, q, lower) {
+  if (q.text && lower.indexOf(q.text.toLowerCase()) < 0) return false;
+  if (q.kinds.length && !q.kinds.some(k => k === 'folder' ? b.dir : b.dir ? false : k === 'archive' ? ARCHIVE_EXT.includes(extOf(b.name)) : kindOf(b) === k)) return false;
+  if (q.after != null && !(b.modified >= q.after)) return false;
+  if (q.before != null && !(b.modified && b.modified < q.before)) return false;
+  const bytes = b.dir ? b.bytes : b.size;
+  if (q.minSize != null && bytes < q.minSize) return false;
+  if (q.maxSize != null && bytes > q.maxSize) return false;
+  return !q.tags.length;   // tags live on disk: only Spotlight knows them
+}
+const savedSearches = () => readStore('savedSearches', []).filter(s => typeof s === 'string');
 function focusSearch() { input(); qEl.focus(); qEl.select(); }
 window.focusSearch = focusSearch;
-function runSearch() {
-  const q = qEl.value.trim().toLowerCase();
-  if (!q) {
-    results = [...new Set([...wormholes, ...readStore('recent:'+rootKey, [])])].map(findRel).filter(Boolean).slice(0,12);
-    sel = 0; resEl.innerHTML = results.map(resultRow).join(''); resEl.classList.toggle('on', !!results.length); return;
+// again: the universe was just rebuilt, so map what Spotlight already found instead of asking it again
+function runSearch(again) {
+  const raw = qEl.value.trim(), saved = savedSearches();
+  saveBtn.hidden = !raw; const isSaved = saved.includes(raw); saveBtn.classList.toggle('on', isSaved); saveBtn.textContent = isSaved ? '★' : '☆';
+  if (!raw) {
+    parsedQ = null; spotRows = null; clearTimeout(spotTimer); setConstellation([]);
+    const recent = [...new Set([...wormholes, ...readStore('recent:' + rootKey, [])])].map(findRel).filter(Boolean).slice(0, 10);
+    entries = [...saved.map(s => ({ saved: s })), ...recent.map(b => ({ b }))]; sel = 0;
+    const tips = ['kind:pdf', 'date:week', 'size:>100mb', 'kind:folder', ...(caps.has('spotlight') ? ['tag:red'] : [])];
+    resEl.innerHTML = (saved.length ? '<div class="rh">Saved searches</div>' : '') + entries.map((e, i) => (i === saved.length && recent.length ? '<div class="rh">Recent and pinned</div>' : '') + entryRow(e, i)).join('')
+      + `<div class="rh">Filters <b>combine them with words</b></div><div class="chips">${tips.map(t => `<button class="chip" data-add="${t}">${t}</button>`).join('')}</div>`;
+    resEl.classList.toggle('on', document.activeElement === qEl); return;
   }
-  const out = [];
-  for (let i = 1; i < bodies.length; i++) {
-    const n = lowerNames[i], at = n.indexOf(q); if (at < 0) continue;
-    const b = bodies[i];
-    out.push([(at === 0 ? 0 : 1) + (n === q ? -1 : 0) + (b.dir ? 0 : 0.3) + b.depth * 0.02 + n.length * 0.002, b]);
-  }
-  for (const a of apps) {
-    if (appNames.has(a.name.toLowerCase() + '.app')) continue;   // already a planet in the Applications universe
-    const at = a.name.toLowerCase().indexOf(q);
-    if (at >= 0) out.push([at === 0 ? -0.5 : 1.2, a]);
-  }
-  for (const rel of wormholes) {
-    if (wormStyles[rel]?.label?.toLowerCase().includes(q)) {
-      const b = findRel(rel);
-      if (b && !out.some(entry => entry[1] === b)) out.push([-0.5,b]);
+  const q = parseQuery(raw); parsedQ = q;
+  const out = [], lq = q.text.toLowerCase();
+  if (!q.tags.length) {
+    for (let i = 1; i < bodies.length; i++) {
+      const n = lowerNames[i]; if (!matches(bodies[i], q, n)) continue;
+      const b = bodies[i], at = lq ? n.indexOf(lq) : 0;
+      out.push([lq ? (at === 0 ? 0 : 1) + (n === lq ? -1 : 0) + (b.dir ? 0 : 0.3) + b.depth * 0.02 + n.length * 0.002 : -(b.modified || 0) / 1e10, b]);
+    }
+    if (!q.filtered || q.kinds.includes('app')) for (const a of apps) {
+      if (appNames.has(a.name.toLowerCase() + '.app')) continue;   // already a planet in the Applications universe
+      const at = a.name.toLowerCase().indexOf(lq);
+      if (at >= 0) out.push([at === 0 ? -0.5 : 1.2, a]);
+    }
+    for (const rel of wormholes) if (lq && wormStyles[rel]?.label?.toLowerCase().includes(lq)) {
+      const b = findRel(rel); if (b && !out.some(e => e[1] === b)) out.push([-0.5, b]);
     }
   }
   out.sort((a, b) => a[0] - b[0]);
-  results = out.slice(0, 60).map(x => x[1]); sel = 0;
-  const more = out.length > results.length ? `<div class="more">${(out.length - results.length).toLocaleString()} more. Keep typing to narrow it down.</div>` : '';
-  resEl.innerHTML = results.length ? results.map((b, i) => resultRow(b, i)).join('') + more : `<div class="more">Nothing called “${esc(qEl.value)}”</div>`;
-  resEl.classList.add('on');
+  const local = out.map(x => x[1]);
+  entries = local.slice(0, 60).map(b => ({ b })); entries.more = out.length - entries.length; entries.localCount = entries.length;
+  sel = 0;
+  setConstellation(local.slice(0, 400));
+  const ask = caps.has('spotlight') && (q.text.length >= 2 || q.filtered);
+  if (again && spotRows) mergeSpotlight(spotRows);
+  else { spotRows = null; clearTimeout(spotTimer); if (ask) spotTimer = setTimeout(() => post('spotlight', { token: ++spotToken, query: { text: q.text, exts: extsFor(q.kinds), folders: q.kinds.includes('folder'), after: q.after, before: q.before, minSize: q.minSize, maxSize: q.maxSize, tags: q.tags } }), 220); }
+  renderResults(ask);
 }
-function resultRow(b, i) {
-  const where = b.app ? 'Application' : b.parent ? relOf(b.parent) : '';
-  const meta = b.app ? 'Launch' : b.dir ? `${KIND_NAME[b.kind] || 'folder'}` : fmtBytes(b.size);
-  return `<div class="row${i === sel ? ' sel' : ''}" data-id="${b.id}"><i class="${b.dir ? 'dir' : ''}" style="background:${colorOf(b)}"></i><span class="col"><span class="nm">${esc(b.name)}</span><span class="pa">${esc(where)}</span></span><span class="mt">${meta}</span></div>`;
+function renderResults(asked) {
+  const q = parsedQ; if (!q) return;
+  const chips = q.chips.length ? `<div class="chips">${q.chips.map(c => `<span class="chip on">${esc(c)}</span>`).join('')}</div>` : '';
+  const n = entries.localCount, more = entries.more > 0 ? `<div class="more">${entries.more.toLocaleString()} more lit up in space. Keep typing to narrow it down.</div>` : '';
+  const spot = entries.slice(n);
+  let html = chips + entries.slice(0, n).map((e, i) => entryRow(e, i)).join('') + more;
+  if (spot.length) html += `<div class="rh">Spotlight <b>${q.text ? 'inside files and deeper folders' : 'everywhere'}</b></div>` + spot.map((e, i) => entryRow(e, n + i)).join('');
+  else if (asked && !spotRows) html += '<div class="more">Looking inside your files…</div>';
+  if (!entries.length && (!asked || spotRows)) html += `<div class="more">${q.tags.length && !caps.has('spotlight') ? 'Searching by tag needs the Mac app.' : `Nothing matches “${esc(qEl.value.trim())}”`}</div>`;
+  resEl.innerHTML = html;
+  resEl.classList.toggle('on', document.activeElement === qEl);
 }
-function highlightSel() { [...resEl.querySelectorAll('.row')].forEach((r, i) => r.classList.toggle('sel', i === sel)); const r = resEl.querySelectorAll('.row')[sel]; if (r) r.scrollIntoView({ block: 'nearest' }); }
-function chooseResult(b, open) {
-  if (!b) return;
-  if (open || b.app) openItem(b); else navigateTo(b, navMode(b));
+function entryRow(e, i) {
+  const s = i === sel ? ' sel' : '';
+  if (e.saved) return `<div class="row saved${s}" data-e="${i}"><i>✦</i><span class="nm">${esc(e.saved)}</span><button class="rm" data-unsave="${esc(e.saved)}" title="Forget this search" aria-label="Forget this search">×</button></div>`;
+  if (e.f) return `<div class="row found${s}" data-e="${i}"><i class="${e.f.dir ? 'dir' : ''}" style="background:${e.f.dir ? FOLDER_COL.giant : KINDS[EXT_KIND[extOf(e.f.name)] || 'other'].dot}"></i><span class="col"><span class="nm">${esc(e.f.name)}</span><span class="pa">${esc(e.f.where)}</span></span><span class="mt">${e.f.dir ? 'not loaded' : fmtBytes(e.f.size)}</span></div>`;
+  const b = e.b, where = b.app ? 'Application' : b.parent ? relOf(b.parent) : '';
+  const meta = b.app ? 'Launch' : b.dir ? `${b.place ? PLACE_NAMES[b.place] : KIND_NAME[b.kind] || 'folder'}` : fmtBytes(b.size);
+  return `<div class="row${s}" data-e="${i}"><i class="${b.dir ? 'dir' : ''}" style="background:${colorOf(b)}"></i><span class="col"><span class="nm">${esc(b.name)}</span><span class="pa">${esc(where)}</span></span><span class="mt">${meta}</span></div>`;
+}
+// what Spotlight found: things already in the universe join in as themselves, the rest can be fetched and flown to
+function mergeSpotlight(rows) {
+  const have = new Set(entries.map(e => e.b));
+  for (const r of rows) {
+    const b = r.rel && findRel(r.rel);
+    if (b) { if (!have.has(b)) { have.add(b); entries.push({ b, spot: true }); } }
+    else entries.push({ f: r });
+  }
+  setConstellation([...constBodies, ...entries.filter(e => e.spot).map(e => e.b)]);
+}
+window.spotlightResults = (token, rows) => {
+  if (token !== spotToken || !parsedQ || !Array.isArray(rows)) return;
+  spotRows = rows; mergeSpotlight(rows); renderResults(true);
+};
+// a Spotlight result deep in a folder the app hadn't loaded yet: it loaded the way there, now go
+window.revealRel = (rel, open) => {
+  const b = findRel(rel);
+  if (!b) return toast('That’s outside this universe.');
+  setConstellation([b, ...constBodies.filter(x => x !== b)]);
+  if (open) openItem(b); else navigateTo(b, navMode(b));
+};
+function highlightSel() { [...resEl.querySelectorAll('.row')].forEach(r => r.classList.toggle('sel', +r.dataset.e === sel)); resEl.querySelector('.row.sel')?.scrollIntoView({ block: 'nearest' }); }
+function chooseEntry(e, open) {
+  if (!e) return;
+  if (e.saved) { qEl.value = e.saved; return runSearch(); }
+  if (e.f) { post('found', { i: e.f.i, how: open ? 'open' : 'fly' }); toast(open ? `Opening ${e.f.name}` : `Finding the way to ${e.f.name}`); }
+  else if (open || e.b.app) openItem(e.b); else navigateTo(e.b, navMode(e.b));
   resEl.classList.remove('on'); qEl.blur();
 }
+const entryOf = el => entries[+el?.closest('.row')?.dataset.e];
 qEl.addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { qTimer = null; runSearch(); }, 90); input(); });
-qEl.addEventListener('focus', () => { qHint.style.opacity = 0; if (HOST) HOST.keyboard(true); runSearch(); });
-qEl.addEventListener('blur', () => { qHint.style.opacity = 1; if (HOST) HOST.keyboard(false); setTimeout(() => resEl.classList.remove('on'), 180); });
+qEl.addEventListener('focus', () => { qHint.style.opacity = 0; if (HOST) HOST.keyboard(true); runSearch(); updateLit(); });
+qEl.addEventListener('blur', () => { qHint.style.opacity = 1; if (HOST) HOST.keyboard(false); setTimeout(() => { if (document.activeElement !== qEl) resEl.classList.remove('on'); updateLit(); }, 180); });
 qEl.addEventListener('keydown', e => {
-  if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, results.length - 1); highlightSel(); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, entries.length - 1); highlightSel(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); highlightSel(); }
-  else if (e.key === 'Enter') { e.preventDefault(); if (qTimer) { clearTimeout(qTimer); qTimer = null; runSearch(); } chooseResult(results[sel], e.metaKey || e.ctrlKey); }
-  else if (e.key === 'Escape') { qEl.value = ''; results = []; resEl.classList.remove('on'); qEl.blur(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (qTimer) { clearTimeout(qTimer); qTimer = null; runSearch(); } chooseEntry(entries[sel], e.metaKey || e.ctrlKey); }
+  else if (e.key === 'Escape') { qEl.value = ''; runSearch(); resEl.classList.remove('on'); qEl.blur(); }
+});
+saveBtn.addEventListener('mousedown', e => e.preventDefault());
+saveBtn.addEventListener('click', () => {
+  const raw = qEl.value.trim(); if (!raw) return;
+  const list = savedSearches(), had = list.includes(raw);
+  writeStore('savedSearches', had ? list.filter(s => s !== raw) : [raw, ...list].slice(0, 8));
+  toast(had ? 'Search forgotten' : 'Search saved · it’s waiting when you open search'); runSearch(true);
 });
 resEl.addEventListener('mousedown', e => e.preventDefault());   // keep focus while clicking a result
-resEl.addEventListener('click', e => { const r = e.target.closest('.row'); if (r) chooseResult(results.find(b => b.id === +r.dataset.id), false); });
-resEl.addEventListener('dblclick', e => { const r = e.target.closest('.row'); if (r) chooseResult(results.find(b => b.id === +r.dataset.id), true); });
-resEl.addEventListener('contextmenu', e => { e.preventDefault(); const r = e.target.closest('.row'); if (r) showMenu((+r.dataset.id < 0 ? apps.find(a=>a.id === +r.dataset.id) : bodies[+r.dataset.id]), e.clientX, e.clientY); });
+resEl.addEventListener('click', e => {
+  const add = e.target.closest('[data-add]');
+  if (add) { qEl.value = (qEl.value.trim() + ' ' + add.dataset.add).trim() + ' '; qEl.focus(); return runSearch(); }
+  const un = e.target.closest('[data-unsave]');
+  if (un) { writeStore('savedSearches', savedSearches().filter(s => s !== un.dataset.unsave)); return runSearch(); }
+  const en = entryOf(e.target); if (en) chooseEntry(en, false);
+});
+resEl.addEventListener('dblclick', e => { const en = entryOf(e.target); if (en && !en.saved) chooseEntry(en, true); });
+resEl.addEventListener('contextmenu', e => {
+  e.preventDefault(); const en = entryOf(e.target); if (!en || en.saved) return;
+  if (en.b) return showMenu(en.b, e.clientX, e.clientY);
+  showFoundMenu(en.f, e.clientX, e.clientY);
+});
+litEl.querySelector('button').addEventListener('click', () => { qEl.value = ''; runSearch(); updateLit(); });
+
+/* ---------- the constellation: every match, joined up in the sky ---------- */
+const CONST_MAX = 90;
+const constGroup = new THREE.Group(); scene.add(constGroup);
+const constPos = new Float32Array(CONST_MAX * 3), constAttr = new THREE.BufferAttribute(constPos, 3);
+constAttr.setUsage(THREE.DynamicDrawUsage);
+const constLineGeo = new THREE.BufferGeometry(); constLineGeo.setAttribute('position', constAttr);
+const constDotGeo = new THREE.BufferGeometry(); constDotGeo.setAttribute('position', constAttr);
+const constLine = new THREE.Line(constLineGeo, new THREE.LineBasicMaterial({ color: 0xe8d2aa, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }));
+const constDots = new THREE.Points(constDotGeo, new THREE.PointsMaterial({ color: 0xffe6bf, size: 24, sizeAttenuation: false, map: TEX.dot, transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }));
+for (const o of [constLine, constDots]) { o.frustumCulled = false; o.renderOrder = 20; constGroup.add(o); }
+let constBodies = [], constAnchors = [], constSpace;
+function setConstellation(list) {
+  const seen = new Set();
+  constBodies = list.filter(b => b && !b.app && b !== home && bodies[b.id] === b && !seen.has(b) && seen.add(b));
+  constSpace = undefined; updateLit();
+}
+function updateLit() {
+  const n = constBodies.length, show = n > 0 && document.activeElement !== qEl && !!qEl.value.trim();
+  litEl.hidden = !show;
+  if (show) litEl.querySelector('span').textContent = `${n.toLocaleString()} ${n === 1 ? 'match' : 'matches'} for “${qEl.value.trim()}” lit up`;
+}
+function anchorAt(a, out) {
+  if (a.U) return uPos(a.U, out);
+  if (a.b === view.U) return out.set(0, 0, 0);
+  pos(a.b); return out.set(a.b.x, a.b.y, a.b.z);
+}
+// in the multiverse, a universe with matches lights up as one star; inside a universe, each match does
+function orderConstellation() {
+  const seen = new Set(), anchors = [];
+  for (const b of constBodies) {
+    let a;
+    if (view.mode === 'multi') a = b.universe ? { U: b.universe } : { b };
+    else if (b.universe === view.U) a = { b };
+    else continue;
+    const key = a.U ? 'U' + a.U.id : a.b.id; if (seen.has(key)) continue;
+    seen.add(key); anchors.push(a); if (anchors.length >= CONST_MAX) break;
+  }
+  // each star to its nearest unvisited neighbour, so it reads as a constellation rather than a scribble
+  const p = anchors.map(a => anchorAt(a, new V3())), used = anchors.map(() => false), order = [];
+  for (let cur = 0; cur >= 0 && order.length < anchors.length;) {
+    order.push(anchors[cur]); used[cur] = true;
+    let best = -1, bd = Infinity;
+    for (let j = 0; j < anchors.length; j++) if (!used[j]) { const d = p[cur].distanceToSquared(p[j]); if (d < bd) { bd = d; best = j; } }
+    cur = best;
+  }
+  constAnchors = order;
+}
+const _cv = new V3();
+function updateConstellation() {
+  const space = view.mode === 'uni' ? view.U : null;
+  if (constSpace !== space) { constSpace = space; orderConstellation(); }
+  const n = constAnchors.length;
+  for (let i = 0; i < n; i++) { anchorAt(constAnchors[i], _cv); constPos[i * 3] = _cv.x; constPos[i * 3 + 1] = _cv.y; constPos[i * 3 + 2] = _cv.z; }
+  constAttr.needsUpdate = true;
+  constLineGeo.setDrawRange(0, n > 1 ? n : 0); constDotGeo.setDrawRange(0, n);
+  constDots.material.size = 22 + 5 * Math.sin(T * 2.1);
+  constLine.material.opacity = 0.26 + 0.08 * Math.sin(T * 1.3);
+  constGroup.visible = n > 0 && !bang.running && !awaitingHomeClick();
+}
+
 
 /* ================================================================
    Contents panel: what's inside the folder you're looking at
@@ -2528,6 +2763,7 @@ function markPanelFocus() {
     r.classList.toggle('sel', on); r.classList.toggle('picked', selection.has(b)); r.classList.toggle('kb', kb === b);
     r.setAttribute('aria-selected', String(on || selection.has(b)));
   }
+  renderFoot();
 }
 // the same list, for screen readers: always there, even while the panel is hidden
 const mirror = document.getElementById('mirror');
@@ -2699,6 +2935,7 @@ function setWhere(b, mode) {
   let what = '';
   if (b) what = b.kind === 'universe' ? (mode === 'center' ? 'loose files' : 'universe') : b.kind === 'galaxy' ? (mode === 'core' ? 'black hole' : 'galaxy')
     : b.kind === 'sun' ? 'star system' : b.kind === 'home' ? 'home star' : b.kind === 'giant' ? 'ringed giant' : KINDS[kindOf(b)].label.toLowerCase();
+  setTimeout(infoFollow, 0);
   whereEl.innerHTML = chain.map((x, i) => `<a data-id="${x.id}" class="${i === chain.length - 1 ? 'cur' : ''}">${esc(x.name)}</a>`).join('<i>›</i>') + (what ? ` <span>· ${what}</span>` : '');
   renderPanel();
 }
@@ -3028,7 +3265,7 @@ function frame() {
   dust.uniforms.uScale.value = THREE.MathUtils.clamp(camera.position.distanceTo(controls.target) / 60, 0.15, 60);
   const px = innerHeight * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * renderer.getPixelRatio(), dpr = renderer.getPixelRatio();
   sunGlowMat.uniforms.uPx.value = px; sunGlowMat.uniforms.uDPR.value = dpr;
-  if (loaded) updatePortals(px / dpr);
+  if (loaded) { updatePortals(px / dpr); updateConstellation(); }
   gasMat.uniforms.uPx.value = px / dpr; cloudMat.uniforms.uPx.value = px; cloudMat.uniforms.uDPR.value = dpr; dots.material.uniforms.uDPR.value = dpr;
   hiMesh.material.uniforms.uTime.value = T; loMesh.material.uniforms.uTime.value = T;
   BH.diskMat.uniforms.uTime.value = T;
@@ -3082,6 +3319,7 @@ window.setDesktop = config => {
   if (config.wormStyles) Object.assign(wormStyles, config.wormStyles);
   document.body.classList.toggle('clockOff', config.clock === false);
   apps = (config.apps || []).map((app,i) => ({ ...app, app:true, id:-1-i }));
+  caps = new Set(Array.isArray(config.caps) ? config.caps : []);
   updateClock(); renderDock();
 };
 const faces = {
@@ -3125,17 +3363,24 @@ function fileAction(action, list = targets()) {
     document.getElementById('sort').value = storageFolder ? 'size' : 'name'; sortDir = 1;
     return renderPanel(true);
   }
-  if (action === 'list') { listMode = !listMode; writeStore('listMode', listMode); return renderPanel(true); }
+  if (action === 'list') { listMode = !listMode; writeStore('listMode', listMode); renderPanel(true); return announce(listMode ? 'List view. Arrow keys move through the list, typing jumps to a name, Enter renames.' : 'List view off.'); }
   if (action === 'more') { const r = document.querySelector('#actions [data-action=more]').getBoundingClientRect(); return showMenu(selection.size > 1 ? targets()[0] : b, r.left - 160, r.bottom + 4); }
   if (action === 'open') return list.forEach(openItem);
   if (action === 'wh') return toggleWormhole(b);
+  if (action === 'info') return openInfo(list);
   if (!bridge) return toast('File changes are available in the desktop app.');
   if (action === 'undo') return post('undo');
   const ids = list.filter(x => !x.app).map(x => x.id);
+  if (action === 'openWith') return ids.length && post('openWithList', { ids, ...menuAt });
+  if (action === 'share') return ids.length && post('share', { ids, ...menuAt });
+  if (action === 'airdrop') return ids.length && post('airdrop', { ids });
+  if (action === 'extract') return isArchive(b) ? post('extract', { ids: [b.id] }) : toast('That isn’t an archive.');
+  if (action === 'eject') return b.ejectable ? post('eject', { ids: [b.id] }) : toast(`${b.name} can’t be ejected.`);
   if (action === 'copy') { post('copy', { ids }); return toast(ids.length > 1 ? 'Paths copied' : 'Path copied'); }
   if (action === 'quicklook' || action === 'reveal' || action === 'copyFiles') return ids.length && post(action, { ids });
-  if (action === 'trash' || action === 'duplicate' || action === 'move') {
-    if (!list.every(changeable)) return toast(list.some(x => x.system || x.app) ? 'Apps can be opened from here, not changed.' : "That's the folder the whole universe is made of.");
+  if (action === 'trash' || action === 'duplicate' || action === 'move' || action === 'compress') {
+    if (!list.every(changeable)) return toast(list.some(x => x.system || x.app) ? 'Apps can be opened from here, not changed.'
+      : list.find(x => x.place) ? `${list.find(x => x.place).name} is a whole drive. Change what’s inside it instead.` : "That's the folder the whole universe is made of.");
     if (action === 'trash') list.forEach(x => selection.delete(x));
     return post(action, { ids });
   }
@@ -3169,6 +3414,189 @@ document.getElementById('actions').onclick = e => {
   fileAction(a, a === 'storage' || a === 'wh' ? [focus || containerOf()] : targets());
 };
 document.getElementById('sort').onchange = () => { sortDir = 1; renderPanel(true); };
+
+/* ================================================================
+   Get Info (⌘I): what Finder's Info window says, around a planet of the thing itself.
+   It follows you: fly somewhere else and it shows that instead.
+   ================================================================ */
+const infoEl = document.getElementById('info');
+let infoList = null, infoRels = null, infoData = null;
+const fmtDate = t => t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const fmtDuration = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+function paintOrb(orb, b) {   // lit like a planet, in the colour the universe draws it
+  const c = new THREE.Color(b.place && b.universe?.color ? '#' + b.universe.color.getHexString() : colorOf(b)), hsl = {}; c.getHSL(hsl);
+  const hex = x => '#' + x.getHexString();
+  orb.style.setProperty('--o1', hex(new THREE.Color().setHSL(hsl.h, hsl.s * 0.55, Math.min(0.93, hsl.l + 0.32))));
+  orb.style.setProperty('--o2', hex(c));
+  orb.style.setProperty('--o3', hex(new THREE.Color().setHSL(hsl.h, hsl.s * 0.8, hsl.l * 0.2)));
+  orb.classList.toggle('dir', !!b.dir);
+}
+function openInfo(list = targets()) {
+  list = (Array.isArray(list) ? list : [list]).filter(b => b && (b.app || bodies[b.id] === b));
+  if (!list.length) return;
+  input(); hideMenu();
+  infoList = list; infoRels = list.map(relOf); infoData = null;
+  infoEl.hidden = false; renderInfo();
+  const b = list[0];
+  if (list.length === 1 && !b.app && caps.has('info')) post('info', { id: b.id, rel: relOf(b) });
+  if (list.length === 1) wantThumb(b, renderInfo);
+}
+function closeInfo() { infoEl.hidden = true; infoList = infoRels = infoData = null; }
+window.showInfo = d => { if (d && infoList?.length === 1 && relOf(infoList[0]) === d.rel) { infoData = d; renderInfo(); } };
+window.infoSize = (rel, bytes, items, complete) => {
+  if (!infoData || infoData.rel !== rel) return;
+  Object.assign(infoData, { size: bytes, items, sizeDone: complete }); renderInfo();
+};
+function infoRows(list, d) {
+  const b = list[0], rows = [];
+  if (list.length > 1) {
+    const kinds = {}; for (const x of list) { const k = x.dir ? 'folder' : KINDS[kindOf(x)].what.toLowerCase(); kinds[k] = (kinds[k] || 0) + 1; }
+    rows.push(['Kinds', Object.entries(kinds).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(', ')]);
+    rows.push(['Size', fmtBytes(list.reduce((t, x) => t + x.bytes, 0))]);
+    const parents = new Set(list.map(x => x.parent));
+    if (parents.size === 1 && b.parent) rows.push(['Where', relOf(b.parent)]);
+    return rows;
+  }
+  if (b.app) return [['Kind', 'Application'], ['Opens', 'Double-click to launch']];
+  rows.push(['Kind', d?.kind || (b.place ? PLACE_NAMES[b.place] : kindName(b))]);
+  if (d?.capacity) rows.push(['Space', `${fmtBytes(d.available)} free of ${fmtBytes(d.capacity)}<span class="bar"><i style="width:${(100 * (1 - d.available / d.capacity)).toFixed(1)}%"></i></span>`, true]);
+  if (b.dir) rows.push(['Size', d?.size != null ? `${fmtBytes(d.size)} on disk · ${d.items.toLocaleString()}${d.sizeDone === false ? '+' : ''} items`
+    : d ? 'Adding it up…' : b.partial ? 'Not loaded yet' : `${fmtBytes(b.bytes)} · ${b.count.toLocaleString()} items`]);
+  else rows.push(['Size', fmtBytes(d?.size ?? b.size)]);
+  rows.push(['Where', d?.path || relOf(b)]);
+  if (d?.created) rows.push(['Created', fmtDate(d.created)]);
+  rows.push(['Modified', fmtDate(d?.modified ?? b.modified)]);
+  if (d?.opened) rows.push(['Last opened', fmtDate(d.opened)]);
+  if (d?.pixels) rows.push(['Dimensions', d.pixels]);
+  if (d?.duration) rows.push(['Length', fmtDuration(d.duration)]);
+  if (d?.pages) rows.push(['Pages', d.pages.toLocaleString()]);
+  if (d?.from) { let host = d.from; try { host = new URL(d.from).host || d.from; } catch {} rows.push(['Downloaded from', host]); }
+  if (d && 'writable' in d) rows.push(['Access', (d.writable ? 'You can read and write' : 'Read only') + (d.owner ? ` · owned by ${d.owner}` : '')]);
+  return rows;
+}
+function renderInfo() {
+  if (!infoList || infoEl.hidden) return;
+  const list = infoList, b = list[0], one = list.length === 1, d = one ? infoData : null;
+  const orb = infoEl.querySelector('.orb'), img = orb.querySelector('img'); paintOrb(orb, b);
+  const th = one ? thumbCache.get(thumbKey(b)) : null;
+  if (th) { if (img.getAttribute('src') !== th) img.src = th; img.classList.add('on'); } else { img.classList.remove('on'); img.removeAttribute('src'); }
+  infoEl.querySelector('.ik').textContent = !one ? 'Selection' : b.app ? 'Forge world' : describe(b, defaultMode(b)).k.split(' · ')[0];
+  infoEl.querySelector('h2').textContent = one ? b.name : `${list.length} items`;
+  infoEl.querySelector('dl').innerHTML = infoRows(list, d).map(([k, v, html]) => `<dt>${esc(k)}</dt><dd>${html ? v : esc(v)}</dd>`).join('');
+  const tagsEl = infoEl.querySelector('.tags'), canTag = caps.has('tags') && list.every(changeable);
+  tagsEl.hidden = !canTag;
+  if (canTag) {
+    const on = new Set(one ? d?.tags || [] : []);
+    tagsEl.innerHTML = Object.entries(TAG_COLORS).map(([t, c]) => `<button type="button" data-tag="${t}" aria-pressed="${on.has(t)}" title="${t}" aria-label="${t} tag" style="background:${c};color:${c}"></button>`).join('');
+  }
+  const acts = [['open', b.app ? 'Launch' : b.dir ? `Open in ${FM}` : 'Open']];
+  if (!b.app) {
+    if (one && !b.dir && caps.has('openWith')) acts.push(['openWith', 'Open With…']);
+    acts.push(['quicklook', 'Quick Look']);
+    if (caps.has('share')) acts.push(['share', 'Share…']);
+    if (caps.has('airdrop') && list.every(x => !x.dir)) acts.push(['airdrop', 'AirDrop']);
+    if (caps.has('compress') && list.every(changeable)) acts.push(['compress', 'Compress']);
+    if (caps.has('compress') && one && isArchive(b)) acts.push(['extract', 'Uncompress']);
+    if (caps.has('eject') && one && b.ejectable) acts.push(['eject', 'Eject']);
+    acts.push(['reveal', `Show in ${FM}`]);
+  }
+  infoEl.querySelector('.iact').innerHTML = acts.map(([a, t]) => `<button type="button" data-a="${a}">${esc(t)}</button>`).join('');
+}
+infoEl.addEventListener('click', e => {
+  if (e.target.closest('.x')) return closeInfo();
+  const tag = e.target.closest('[data-tag]');
+  if (tag && infoList) {
+    const on = tag.getAttribute('aria-pressed') !== 'true';
+    if (!post('tag', { ids: infoList.map(x => x.id), tag: tag.dataset.tag, on })) return toast('Tags are available in the desktop app.');
+    tag.setAttribute('aria-pressed', String(on));
+    if (infoData) infoData.tags = on ? [...new Set([...(infoData.tags || []), tag.dataset.tag])] : (infoData.tags || []).filter(t => t !== tag.dataset.tag);
+    return;
+  }
+  const a = e.target.closest('[data-a]'); if (!a || !infoList) return;
+  const r = a.getBoundingClientRect(); menuAt = { x: Math.round(r.left), y: Math.round(r.bottom + 4) };
+  fileAction(a.dataset.a, infoList);
+});
+// it follows what you're looking at
+function infoFollow() {
+  if (!infoList || infoEl.hidden) return;
+  const t = targets(); if (t.length && (t.length !== infoList.length || t.some((x, i) => x !== infoList[i]))) openInfo(t);
+}
+
+/* ---------- previews: real thumbnails of photos, PDFs, documents and video frames (from the Mac app) ---------- */
+const thumbCache = new Map(), thumbWait = new Map();
+let thumbT = null;
+const thumbKey = b => relOf(b) + '@' + b.modified + ':' + b.size;
+// the picture if we have it, null if there isn't one, undefined while it's on its way
+function wantThumb(b, then) {
+  if (!caps.has('thumb') || !b || b.dir || b.app || bodies[b.id] !== b) return null;
+  const key = thumbKey(b);
+  if (thumbCache.has(key)) return thumbCache.get(key);
+  if (!thumbWait.has(key)) { thumbWait.set(key, []); post('thumb', { id: b.id, key }); }
+  if (then) thumbWait.get(key).push(then);
+  return undefined;
+}
+window.thumbResult = (key, data) => {
+  thumbCache.set(key, typeof data === 'string' && data.startsWith('data:image/') ? data : null);
+  if (thumbCache.size > 160) thumbCache.delete(thumbCache.keys().next().value);
+  const then = thumbWait.get(key) || []; thumbWait.delete(key); then.forEach(f => f());
+};
+
+/* ---------- list view: browse like Finder ----------
+   ↑ ↓ move through the list (⇧ to pick a run) · ← out to the folder above · → into a folder
+   type a name to jump to it · Enter renames · ⌘↓ goes inside or opens · ⌘↑ goes up */
+let typeBuf = '', typeT = null;
+const listCur = () => [kb, focus].find(b => b && panelItems.includes(b)) || null;
+function listShow(b) {
+  const i = panelItems.indexOf(b);
+  if (i >= visibleRows) { visibleRows = Math.ceil((i + 1) / 400) * 400; renderPanel(true); }
+}
+function listStep(d, extend) {
+  input();
+  const cur = listCur(), i = cur ? panelItems.indexOf(cur) : -1;
+  const next = panelItems[Math.max(0, Math.min(panelItems.length - 1, i < 0 ? 0 : i + d))]; if (!next) return;
+  if (extend) { if (cur) selection.add(cur); selection.add(next); selAnchor = selAnchor || cur; } else if (selection.size) selection.clear();
+  listShow(next); kbSet(next); renderFoot();
+}
+function typeAhead(ch) {
+  typeBuf += ch.toLowerCase(); clearTimeout(typeT); typeT = setTimeout(() => { typeBuf = ''; }, 900);
+  const byName = panelItems.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  const b = panelItems.find(x => x.name.toLowerCase().startsWith(typeBuf))
+    || byName.find(x => x.name.localeCompare(typeBuf, undefined, { numeric: true, sensitivity: 'base' }) >= 0) || byName[byName.length - 1];
+  if (!b) return;
+  if (selection.size) selection.clear();
+  listShow(b); kbSet(b); renderFoot();
+}
+function inlineRename(b) {
+  if (!changeable(b)) return toast(b?.place ? `${b.name} is a whole drive.` : "That can't be renamed here.");
+  listShow(b);
+  const row = plist.querySelector(`.row[data-id="${b.id}"]`), nm = row?.querySelector('.nm');
+  if (!nm) return fileAction('rename', [b]);
+  const field = document.createElement('input');
+  field.className = 'ren'; field.value = b.name; field.setAttribute('aria-label', 'New name'); field.spellcheck = false;
+  row.draggable = false; nm.replaceWith(field); HOST?.keyboard(true); field.focus();
+  const dot = !b.dir && b.name.lastIndexOf('.') > 0 ? b.name.lastIndexOf('.') : b.name.length;
+  field.setSelectionRange(0, dot);   // like Finder: the name, not the extension
+  let done = false;
+  const finish = keep => {
+    if (done) return; done = true; HOST?.keyboard(false);
+    const name = field.value.trim();
+    if (keep && name && name !== b.name) { if (!post('rename', { id: b.id, name })) toast('Renaming is available in the desktop app.'); }
+    renderPanel(true);
+  };
+  field.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } });
+  field.addEventListener('blur', () => finish(true));
+  for (const ev of ['click', 'dblclick', 'mousedown', 'pointerdown']) field.addEventListener(ev, e => e.stopPropagation());
+}
+// the strip under the list: what the cursor is on, with its picture
+const pfoot = document.getElementById('pfoot');
+function renderFoot() {
+  const b = listMode ? listCur() : null;
+  if (!b) { pfoot.innerHTML = ''; return; }
+  const th = wantThumb(b, () => { if (listCur() === b) renderFoot(); });
+  const meta = [b.dir ? (b.partial ? 'Folder' : `${b.count.toLocaleString()} items`) : KINDS[kindOf(b)].what, fmtBytes(b.dir ? b.bytes : b.size), b.modified ? new Date(b.modified * 1000).toLocaleDateString() : ''].filter(Boolean).join(' · ');
+  pfoot.innerHTML = `<div class="orb"><img alt="" class="${th ? 'on' : ''}"${th ? ` src="${th}"` : ''}></div><div class="tx"><div class="pn">${esc(b.name)}</div><div class="pm">${esc(meta)}</div></div>`;
+  paintOrb(pfoot.querySelector('.orb'), b);
+}
 
 function backToBeginning() {
   if (!home) return;
@@ -3214,7 +3642,8 @@ function loadUniverse(data, reset, revision) {
   buildUniverses();
   fly = null; controls.enabled = true; hovered = null; panelFor = null;
   hideMenu(); showCard(null);
-  if (qEl.matches(':focus')) runSearch();
+  if (qEl.value.trim()) runSearch(true);
+  if (infoRels) { const again = infoRels.map(findRel).filter(Boolean); if (again.length) { infoList = again; renderInfo(); } else closeInfo(); }
   document.getElementById('loading').style.opacity = 0;
   renderDock();
   T = clockTime(); FRAME++;
@@ -3253,7 +3682,8 @@ window.setLowPower = on => {
 };
 window.Universe = { stats: STATS, view, bodies: () => bodies, universes: () => universes, galaxies: () => galaxies, home: () => home,
   flyTo, flyOverview, zoomOut, navigateTo, goRoot, camera, controls, scene, pickAt, screenOf, labelRad, warpTo, toggleWormhole, wormholes: () => wormholes.slice(), insideGalaxy,
-  selection: () => [...selection].map(relOf), fileAction, findRel, kb: () => kb && relOf(kb), fps: () => wantFps(performance.now()), privacy: () => privacy, onBattery: () => onBattery,
+  selection: () => [...selection].map(relOf), fileAction, parseQuery, openInfo, info: () => !infoEl.hidden && infoRels,
+  constellation: () => constAnchors.length, lit: () => constBodies.map(relOf), findRel, kb: () => kb && relOf(kb), fps: () => wantFps(performance.now()), privacy: () => privacy, onBattery: () => onBattery,
   state: () => ({ mode: view.mode, focus: focus && relOf(focus), focusMode, fly: !!fly, active: active && active.name }) };
 
 /* ================================================================

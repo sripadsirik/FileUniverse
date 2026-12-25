@@ -62,7 +62,11 @@ function sample(nodes = 40000) {
   for (let i = 0; i < 20; i++) partial.push(add(`Unloaded ${i}`, folders[2 + i], true));
   const apps = add('Applications', 0, true); system.push(apps);
   for (const a of ['Safari', 'Mail', 'Notes', 'Calendar', 'Xcode']) add(a + '.app', apps, false);
-  return { rootKey: '/Users/test', rootName: 'Home', truncated: true, parent, dir, size, modified, name, partial, system };
+  // an external drive, its own universe
+  const drive = add('Backup Drive', 0, true), place = [drive], placeKind = ['removable'], ejectable = [drive];
+  const old = add('Old Projects', drive, true);
+  for (let i = 0; i < 12; i++) add(`backup ${i}.zip`, old, false);
+  return { rootKey: '/Users/test', rootName: 'Home', truncated: true, parent, dir, size, modified, name, partial, system, place, placeKind, ejectable };
 }
 
 const browser = await chromium.launch({ executablePath, headless: true });
@@ -217,6 +221,123 @@ console.log('App mode, 40,000 items:');
   await step('Back to Beginning', async () => {
     await page.evaluate(() => window.backToBeginning());
     expect(await page.evaluate(() => Universe.state().focus === 'Home'), 'not back at the sun');
+  });
+  await step('the app says what it can do', async () => {
+    await page.evaluate(() => window.setDesktop({ name: 'Test', apps: [], caps: ['spotlight', 'info', 'thumb', 'openWith', 'compress', 'share', 'airdrop', 'tags', 'eject'] }));
+  });
+  await step('search filters: kind, size and date', async () => {
+    const q = await page.evaluate(() => Universe.parseQuery('tax kind:pdf size:>1mb date:week tag:red'));
+    expect(q.text === 'tax' && q.kinds[0] === 'pdf' && q.minSize === 1048576 && q.after > 0 && q.tags[0] === 'Red', 'parsed wrong: ' + JSON.stringify(q));
+    await page.evaluate(() => { window.__sent.length = 0; window.backToBeginning(); });
+    await page.keyboard.press('/');
+    await page.keyboard.type('kind:pdf size:>10kb');
+    await page.waitForFunction(() => window.__sent.some(m => m.action === 'spotlight'), null, { timeout: 3000 });
+    const names = await page.evaluate(() => [...document.querySelectorAll('#results .row .nm')].map(e => e.textContent));
+    expect(names.length > 3 && names.every(n => n.endsWith('.pdf')), 'non-PDF results: ' + names.slice(0, 5));
+    const m = await page.evaluate(() => window.__sent.find(m => m.action === 'spotlight'));
+    expect(m.query.exts.includes('pdf') && m.query.minSize === 10240 && m.query.text === '', 'spotlight query wrong: ' + JSON.stringify(m.query));
+  });
+  await step('Spotlight finds more, even in folders not loaded yet', async () => {
+    const token = await page.evaluate(() => window.__sent.filter(m => m.action === 'spotlight').pop().token);
+    await page.evaluate(t => window.spotlightResults(t, [
+      { i: 0, rel: 'Home/Desktop/Unloaded 1/deep/report.pdf', name: 'report.pdf', dir: false, size: 50000, modified: 1.7e9, where: '~/Desktop/Unloaded 1/deep' },
+      { i: 1, rel: 'Home/Music/Brand new.pdf', name: 'Brand new.pdf', dir: false, size: 5000, modified: 1.7e9, where: '~/Music' }]), token);
+    expect(await page.evaluate(() => document.querySelectorAll('#results .row.found').length === 2), 'Spotlight rows missing');
+    await page.locator('#results .row.found').first().click();
+    const m = await page.evaluate(() => window.__sent.find(m => m.action === 'found'));
+    expect(m && m.i === 0 && m.how === 'fly', 'found not sent: ' + JSON.stringify(m));
+    await page.evaluate(() => window.revealRel('Home/Documents/Brand new.pdf', false));
+    await page.waitForFunction(() => Universe.state().focus === 'Home/Documents/Brand new.pdf', null, { timeout: 15000 });
+  });
+  await step('matches light up as a constellation', async () => {
+    await page.waitForFunction(() => !Universe.state().fly, null, { timeout: 15000 });
+    expect(await page.evaluate(() => Universe.lit().length > 3), 'nothing lit');
+    await settle(page, 200);
+    expect(await page.evaluate(() => Universe.constellation() > 1), 'no constellation drawn');
+    expect(await page.evaluate(() => !document.getElementById('lit').hidden), 'no "lit up" pill');
+    await page.locator('#lit button').click();
+    await settle(page, 100);
+    expect(await page.evaluate(() => Universe.lit().length === 0 && document.getElementById('lit').hidden), 'Clear left it lit');
+  });
+  await step('saved searches', async () => {
+    await page.keyboard.press('/');
+    await page.keyboard.type('date:week');
+    await settle(page, 200);
+    await page.locator('#saveSearch').click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('/');
+    await settle(page, 150);
+    const saved = page.locator('#results .row.saved');
+    expect(await saved.count() === 1, 'saved search not offered');
+    await saved.first().click();
+    expect(await page.evaluate(() => document.getElementById('q').value === 'date:week'), 'saved search not restored');
+    await page.keyboard.press('Escape');
+  });
+  await step('Get Info: a planet, the facts, tags and actions', async () => {
+    await page.evaluate(() => { window.__sent.length = 0; Universe.navigateTo(Universe.findRel('Home/Documents'), 'overview'); });
+    await page.waitForFunction(() => !Universe.state().fly, null, { timeout: 15000 });
+    await page.locator('#plist .row:not(.up)').filter({ hasNot: page.locator('i.dir') }).first().click();
+    await page.waitForFunction(() => !Universe.state().fly, null, { timeout: 15000 });
+    await page.keyboard.press('Meta+i');
+    expect(await page.evaluate(() => !document.getElementById('info').hidden), 'inspector not open');
+    const m = await page.evaluate(() => window.__sent.find(m => m.action === 'info'));
+    expect(m && typeof m.rel === 'string', 'info not asked for');
+    const th = await page.evaluate(() => window.__sent.find(m => m.action === 'thumb'));
+    expect(th && th.key, 'no thumbnail asked for');
+    await page.evaluate(([rel, key]) => { window.showInfo({ rel, kind: 'PDF document', size: 1234, tags: ['Red'], writable: true, owner: 'test', created: 1.6e9, modified: 1.7e9, pages: 3 });
+      window.thumbResult(key, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='); }, [m.rel, th.key]);
+    const text = await page.evaluate(() => document.querySelector('#info dl').textContent);
+    expect(text.includes('PDF document') && text.includes('Pages'), 'facts missing: ' + text);
+    expect(await page.evaluate(() => document.querySelector('#info .orb img').classList.contains('on')), 'no preview in the planet');
+    expect(await page.evaluate(() => document.querySelector('#info [data-tag=Red]').getAttribute('aria-pressed') === 'true'), 'Red tag not shown');
+    await page.locator('#info [data-tag=Blue]').click();
+    const t = await page.evaluate(() => window.__sent.find(m => m.action === 'tag'));
+    expect(t && t.tag === 'Blue' && t.on === true && t.ids.length === 1, 'tag not sent: ' + JSON.stringify(t));
+    await page.locator('#info .iact [data-a=compress]').click();
+    expect(await page.evaluate(() => window.__sent.some(m => m.action === 'compress')), 'compress not sent');
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => document.getElementById('info').hidden), 'Esc did not close it');
+  });
+  await step('right-click: Open With, Share, Compress, Get Info', async () => {
+    await page.evaluate(() => { window.__sent.length = 0; });
+    await page.locator('#plist .row:not(.up)').filter({ hasNot: page.locator('i.dir') }).first().click({ button: 'right' });
+    const items = await page.evaluate(() => [...document.querySelectorAll('#menu .mi')].map(e => e.textContent));
+    for (const want of ['Open With…', 'Get Info', 'Share…', 'AirDrop']) expect(items.includes(want), `${want} missing from ${items}`);
+    expect(items.some(i => i.startsWith('Compress')), 'Compress missing');
+    await page.locator('#menu .mi', { hasText: 'Open With…' }).click();
+    expect(await page.evaluate(() => window.__sent.some(m => m.action === 'openWithList' && Number.isFinite(m.x))), 'Open With not asked');
+    await page.evaluate(() => window.openWithMenu(['Preview', 'TextEdit'], 300, 300));
+    await page.locator('#menu .mi', { hasText: 'TextEdit' }).click();
+    expect(await page.evaluate(() => window.__sent.some(m => m.action === 'openWith' && m.app === 1)), 'Open With choice not sent');
+  });
+  await step('drives are universes you can eject, not throw away', async () => {
+    const d = await page.evaluate(() => { const b = Universe.findRel('Home/Backup Drive'); return b && { place: b.place, kind: b.kind, eject: b.ejectable }; });
+    expect(d && d.place === 'removable' && d.kind === 'universe' && d.eject, 'drive universe wrong: ' + JSON.stringify(d));
+    await page.evaluate(() => { window.__sent.length = 0; const b = Universe.findRel('Home/Backup Drive'); Universe.fileAction('trash', [b]); Universe.fileAction('eject', [b]); });
+    const acts = await page.evaluate(() => window.__sent.map(m => m.action));
+    expect(!acts.includes('trash') && acts.includes('eject'), 'got ' + acts);
+    const zip = await page.evaluate(() => { const b = Universe.findRel('Home/Backup Drive/Old Projects/backup 1.zip'); window.__sent.length = 0; Universe.fileAction('extract', [b]); return window.__sent[0]?.action; });
+    expect(zip === 'extract', 'uncompress not sent');
+  });
+  await step('list view: type to jump, arrows, Enter renames in place', async () => {
+    await page.evaluate(() => { window.__sent.length = 0; Universe.navigateTo(Universe.findRel('Home/Documents'), 'overview'); });
+    await page.waitForFunction(() => !Universe.state().fly, null, { timeout: 15000 });
+    await page.locator('#actions [data-action=list]').click();
+    await page.keyboard.type('fi');
+    const k1 = await page.evaluate(() => Universe.kb());
+    expect(k1 && /\/Fi[^/]*$/i.test(k1), 'type-ahead landed on ' + k1);
+    await page.keyboard.press('ArrowDown');
+    const k2 = await page.evaluate(() => Universe.kb());
+    expect(k2 && k2 !== k1, 'arrow did not move');
+    expect(await page.evaluate(() => !!document.querySelector('#pfoot .pn')), 'no preview strip');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => document.activeElement?.classList.contains('ren')), 'no rename field');
+    await page.keyboard.press('Meta+a');
+    await page.keyboard.type('Renamed here.txt');
+    await page.keyboard.press('Enter');
+    const r = await page.evaluate(() => window.__sent.find(m => m.action === 'rename'));
+    expect(r && r.name === 'Renamed here.txt', 'rename not sent: ' + JSON.stringify(r));
+    await page.locator('#actions [data-action=list]').click();
   });
   await step('no errors', async () => expect(!errors.length, errors.join(' | ')));
   await page.close();

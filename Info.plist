@@ -15,5 +15,7 @@
   <key>NSDesktopFolderUsageDescription</key><string>File Universe turns your Desktop folders into stars and planets.</string>
   <key>NSDocumentsFolderUsageDescription</key><string>File Universe turns your Documents folders into stars and planets.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>File Universe turns your Downloads folders into stars and planets.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>File Universe shows your drives as universes of their own.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>File Universe shows your network drives as universes of their own.</string>
 </dict>
 </plist>
