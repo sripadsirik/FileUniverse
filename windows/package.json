@@ -1,13 +1,14 @@
 {
   "name": "file-universe",
   "productName": "File Universe",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A live wallpaper that turns your files into a multiverse.",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "package": "electron-packager . FileUniverse --platform=win32 --arch=x64 --out=dist --overwrite --no-asar --ignore=^/dist"
+    "package": "electron-packager . FileUniverse --platform=win32 --arch=x64 --out=dist --overwrite --no-asar --extra-resource=../web --ignore=^/dist --ignore=^/finish-package.js",
+    "postpackage": "node finish-package.js"
   },
   "dependencies": {
     "koffi": "2.16.4"
