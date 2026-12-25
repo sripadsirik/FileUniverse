@@ -190,17 +190,12 @@ const kindOf = b => EXT_KIND[extOf(b.name)] || 'other';
    ================================================================ */
 const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.universe;
 const post = (action, extra = {}) => { if (!bridge) return false; bridge.postMessage({ action, revision: scanRevision, ...extra }); return true; };
-const send = (action, b) => post(action, { id: b.id }) || toast(`${action} · ${b.name}  (preview)`);
+const send = (action, b) => post(action, { id: b.id }) || toast(`${action} · ${nm(b.name)}  (preview)`);
 let toastT;
-// Privacy Mode: swap any file, folder or user name in a message for dots
-function hideNames(msg) {
-  let out = String(msg);
-  const names = new Set(bodies.map(b => b.name).filter(n => n && n.length > 1));
-  for (const n of [...names].sort((a, b) => b.length - a.length)) if (out.includes(n)) out = out.split(n).join('•••');
-  return out;
-}
+// Privacy Mode: a name that goes into a message goes through nm(), so it's never on screen while names are hidden
+const nm = name => document.body.classList.contains('privacy') ? '•••' : name;
 function toast(msg, ms = 1800, action) {
-  const t = document.getElementById('toast'); t.textContent = document.body.classList.contains('privacy') ? hideNames(msg) : msg;
+  const t = document.getElementById('toast'); t.textContent = msg;
   if (action) { const btn = document.createElement('button'); btn.textContent = action.label; btn.onclick = () => { t.classList.remove('on'); action.fn(); }; t.append(btn); }
   t.classList.toggle('act', !!action); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on', 'act'), ms);
 }
@@ -2287,7 +2282,7 @@ if (HOST && HOST.platform === 'win') {   // Windows words and keys
   for (const e of document.querySelectorAll('[title]')) e.title = e.title.replace(/⌘⌫/g, 'Ctrl+Backspace').replace(/⌘/g, 'Ctrl+');
   const t = document.querySelector('#actions [data-action=trash]'); if (t) t.textContent = 'Delete';
 }
-function openItem(b) { remember(b); if (b.app) { bridge?.postMessage({action:'launchApp', key:b.key}); return; } send('open', b); toast(b.dir ? `Opening ${b.name} in ${FM}` : `Opening ${b.name}`); }
+function openItem(b) { remember(b); if (b.app) { bridge?.postMessage({action:'launchApp', key:b.key}); return; } send('open', b); toast(b.dir ? `Opening ${nm(b.name)} in ${FM}` : `Opening ${nm(b.name)}`); }
 const menuEl = document.getElementById('menu');
 function hideMenu() { menuEl.classList.remove('on'); }
 const changeable = b => !!(b && b.parent && !b.system && !b.app && !b.place && bodies[b.id] === b);
@@ -2594,7 +2589,7 @@ function highlightSel() { [...resEl.querySelectorAll('.row')].forEach(r => r.cla
 function chooseEntry(e, open) {
   if (!e) return;
   if (e.saved) { qEl.value = e.saved; return runSearch(); }
-  if (e.f) { post('found', { i: e.f.i, how: open ? 'open' : 'fly' }); toast(open ? `Opening ${e.f.name}` : `Finding the way to ${e.f.name}`); }
+  if (e.f) { post('found', { i: e.f.i, how: open ? 'open' : 'fly' }); toast(open ? `Opening ${nm(e.f.name)}` : `Finding the way to ${nm(e.f.name)}`); }
   else if (open || e.b.app) openItem(e.b); else navigateTo(e.b, navMode(e.b));
   resEl.classList.remove('on'); qEl.blur();
 }
@@ -3061,11 +3056,11 @@ function renderDock() {
 }
 function toggleWormhole(b) {
   const rel = relOf(b), i = wormholes.indexOf(rel);
-  if (i >= 0) { wormholes[i] = ''; delete wormStyles[rel]; toast(`Wormhole to ${b.name} closed`); }
+  if (i >= 0) { wormholes[i] = ''; delete wormStyles[rel]; toast(`Wormhole to ${nm(b.name)} closed`); }
   else { let free = wormholes.indexOf('');
     if (free < 0) free = wormholes.length;
     if (free >= 9) return toast('All nine shortcuts are assigned. Edit an existing wormhole.');
-    wormholes[free] = rel; toast(`Wormhole open · press ${wormholes.indexOf(rel) + 1} to jump to ${b.name}`, 2600); }
+    wormholes[free] = rel; toast(`Wormhole open · press ${wormholes.indexOf(rel) + 1} to jump to ${nm(b.name)}`, 2600); }
   saveWH(); renderDock(); renderPanel(true);
 }
 const whAt = i => { const rel = wormholes[i]; return rel && home ? findRel(rel) : null; };
@@ -3358,6 +3353,7 @@ document.getElementById('clock').onclick = window.clockAppearance;
 document.getElementById('clock').onkeydown = e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); window.clockAppearance(); } };
 updateClock(); setInterval(updateClock, 1000 * 15);
 window.actionMessage = message => {
+  if (document.body.classList.contains('privacy')) message = / · ⌘Z to undo$/.test(message) ? 'Done · ⌘Z to undo' : 'Message hidden in Privacy Mode';
   if (/ · ⌘Z to undo$/.test(message)) toast(message.replace(/ · ⌘Z to undo$/, ''), 6000, { label: 'Undo', fn: () => post('undo') });
   else toast(message, 3200);
 };
@@ -3382,7 +3378,7 @@ function fileAction(action, list = targets()) {
   if (action === 'share') return ids.length && post('share', { ids, ...menuAt });
   if (action === 'airdrop') return ids.length && post('airdrop', { ids });
   if (action === 'extract') return isArchive(b) ? post('extract', { ids: [b.id] }) : toast('That isn’t an archive.');
-  if (action === 'eject') return b.ejectable ? post('eject', { ids: [b.id] }) : toast(`${b.name} can’t be ejected.`);
+  if (action === 'eject') return b.ejectable ? post('eject', { ids: [b.id] }) : toast(`${nm(b.name)} can’t be ejected.`);
   if (action === 'copy') { post('copy', { ids }); return toast(ids.length > 1 ? 'Paths copied' : 'Path copied'); }
   if (action === 'quicklook' || action === 'reveal' || action === 'copyFiles') return ids.length && post(action, { ids });
   if (action === 'trash' || action === 'duplicate' || action === 'move' || action === 'compress') {
@@ -3574,7 +3570,7 @@ function typeAhead(ch) {
   listShow(b); kbSet(b); renderFoot();
 }
 function inlineRename(b) {
-  if (!changeable(b)) return toast(b?.place ? `${b.name} is a whole drive.` : "That can't be renamed here.");
+  if (!changeable(b)) return toast(b?.place ? `${nm(b.name)} is a whole drive.` : "That can't be renamed here.");
   listShow(b);
   const row = plist.querySelector(`.row[data-id="${b.id}"]`), nm = row?.querySelector('.nm');
   if (!nm) return fileAction('rename', [b]);

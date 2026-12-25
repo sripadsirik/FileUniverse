@@ -204,8 +204,13 @@ console.log('App mode, 40,000 items:');
     try {
     const hidden = await page.evaluate(() => ['labels', 'panel', 'results', 'renameDialog', 'wormDialog'].every(id => getComputedStyle(document.getElementById(id)).visibility === 'hidden'));
     expect(hidden, 'names still visible');
-    const msg = await page.evaluate(() => { const n = Universe.bodies().find(b => b.name && b.name.length > 3).name; Universe.toast('Moved ' + n); return [n, document.getElementById('toast').textContent]; });
-    expect(!msg[1].includes(msg[0]) && msg[1].includes('•••'), `toast still says "${msg[1]}"`);
+    const said = await page.evaluate(() => {
+      const t = document.getElementById('toast');
+      window.actionMessage('Moved Secret Plans.pdf · ⌘Z to undo'); const a = t.textContent;
+      window.actionMessage('Couldn’t move Secret Plans.pdf'); const b = t.textContent;
+      return a + ' | ' + b;
+    });
+    expect(!said.includes('Secret') && said.startsWith('Done') && said.includes('Undo') && said.endsWith('Message hidden in Privacy Mode'), `messages said "${said}"`);
     const tips = await page.evaluate(() => [...document.querySelectorAll('#dock .wh')].map(e => e.title));
     expect(tips.every(t => /^Wormhole \d+$/.test(t)), `dock tooltips: ${tips.join(', ')}`);
     } finally { await page.evaluate(() => window.setPrivacy(false)); }
