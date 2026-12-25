@@ -194,8 +194,15 @@ const send = (action, b) => post(action, { id: b.id }) || toast(`${action} · ${
 let toastT;
 // Privacy Mode: a name that goes into a message goes through nm(), so it's never on screen while names are hidden
 const nm = name => document.body.classList.contains('privacy') ? '•••' : name;
+// a backstop for any message that slips past nm(): blank every name the universe knows about
+function hideKnownNames(msg) {
+  let out = String(msg);
+  const names = [...new Set(bodies.map(b => b.name).filter(n => n && n.length > 1))].sort((a, b) => b.length - a.length);
+  for (const n of names) if (out.includes(n)) out = out.split(n).join('•••');
+  return out;
+}
 function toast(msg, ms = 1800, action) {
-  const t = document.getElementById('toast'); t.textContent = msg;
+  const t = document.getElementById('toast'); t.textContent = document.body.classList.contains('privacy') ? hideKnownNames(msg) : msg;
   if (action) { const btn = document.createElement('button'); btn.textContent = action.label; btn.onclick = () => { t.classList.remove('on'); action.fn(); }; t.append(btn); }
   t.classList.toggle('act', !!action); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on', 'act'), ms);
 }
@@ -3383,7 +3390,7 @@ function fileAction(action, list = targets()) {
   if (action === 'quicklook' || action === 'reveal' || action === 'copyFiles') return ids.length && post(action, { ids });
   if (action === 'trash' || action === 'duplicate' || action === 'move' || action === 'compress') {
     if (!list.every(changeable)) return toast(list.some(x => x.system || x.app) ? 'Apps can be opened from here, not changed.'
-      : list.find(x => x.place) ? `${list.find(x => x.place).name} is a whole drive. Change what’s inside it instead.` : "That's the folder the whole universe is made of.");
+      : list.find(x => x.place) ? `${nm(list.find(x => x.place).name)} is a whole drive. Change what’s inside it instead.` : "That's the folder the whole universe is made of.");
     if (action === 'trash') list.forEach(x => selection.delete(x));
     return post(action, { ids });
   }

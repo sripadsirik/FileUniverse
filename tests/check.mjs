@@ -320,6 +320,17 @@ console.log('App mode, 40,000 items:');
     await page.locator('#menu .mi', { hasText: 'TextEdit' }).click();
     expect(await page.evaluate(() => window.__sent.some(m => m.action === 'openWith' && m.app === 1)), 'Open With choice not sent');
   });
+  await step('Privacy Mode keeps a drive\'s name out of messages', async () => {
+    const said = await page.evaluate(() => {
+      window.setPrivacy(true);
+      try {
+        const t = document.getElementById('toast'), b = Universe.findRel('Home/Backup Drive');
+        Universe.fileAction('trash', [b]); const refused = t.textContent;
+        Universe.toast('Moved Backup Drive'); return [refused, t.textContent];
+      } finally { window.setPrivacy(false); }
+    });
+    expect(said.every(m => !m.includes('Backup Drive')) && said[0].includes('whole drive'), 'messages said: ' + said.join(' | '));
+  });
   await step('drives are universes you can eject, not throw away', async () => {
     const d = await page.evaluate(() => { const b = Universe.findRel('Home/Backup Drive'); return b && { place: b.place, kind: b.kind, eject: b.ejectable }; });
     expect(d && d.place === 'removable' && d.kind === 'universe' && d.eject, 'drive universe wrong: ' + JSON.stringify(d));
